@@ -12,7 +12,11 @@ allocation alive for as long as native code may access it.
 from __future__ import annotations
 import collections.abc
 import typing
-__all__: list[str] = ['AffineBodyRigidityModel', 'Config', 'Contact', 'Control', 'InertiaMode', 'JointConstraintMode', 'LogLevel', 'Model', 'NonlinearSolver', 'Solver', 'Span', 'State', 'is_logged_in', 'login', 'set_log_callback']
+__all__: list[str] = [
+    'AffineBodyRigidityModel', 'Config', 'Contact', 'Control', 'InertiaMode', 'JointConstraintMode',
+    'LogLevel', 'Model', 'NonlinearSolver', 'Solver', 'Span', 'State', 'deactive',
+    'is_logged_in', 'login', 'logout', 'set_log_callback',
+]
 class AffineBodyRigidityModel:
     """
     Members:
@@ -2056,6 +2060,10 @@ class State:
     @particle_qd.setter
     def particle_qd(self, arg1: Span) -> None:
         ...
+def deactive() -> bool:
+    """
+    Deactivate the remote authentication session.
+    """
 def is_logged_in() -> bool:
     """
     Return whether the session is authenticated.
@@ -2063,6 +2071,10 @@ def is_logged_in() -> bool:
 def login(name: str, password: str, force_signin: bool) -> bool:
     """
     Authenticate the Style3D Sim client.
+    """
+def logout() -> None:
+    """
+    Clear the local authentication session.
     """
 def set_log_callback(callback: collections.abc.Callable[[str, str, int, LogLevel, str], None]) -> None:
     """

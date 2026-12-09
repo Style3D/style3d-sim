@@ -19,8 +19,10 @@ from ._core import (
     Solver,
     Span,
     State,
+    deactive,
     is_logged_in,
     login,
+    logout,
     set_log_callback as _set_log_callback,
 )
 from .viewer_polyscope import ViewerPolyscope
@@ -54,6 +56,7 @@ __all__ = [
     "Config",
     "Contact",
     "Control",
+    "deactive",
     "get_asset",
     "get_assets",
     "is_logged_in",
@@ -61,6 +64,7 @@ __all__ = [
     "LogCallback",
     "LogLevel",
     "login",
+    "logout",
     "Model",
     "ModelBuilder",
     "NewtonSolver",

@@ -220,6 +220,11 @@ account = input("Style3D Sim account: ").strip()
 password = getpass.getpass("Password: ")
 if not s3d.login(account, password, False):
     raise RuntimeError("Style3D Sim login failed")
+
+# Stop the remote session before clearing local authentication state.
+if not s3d.deactive():
+    raise RuntimeError("Style3D Sim deactivation failed")
+s3d.logout()
 ```
 
 Avoid committing credentials to source files or shell scripts. Prefer a temporary

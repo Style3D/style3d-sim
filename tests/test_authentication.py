@@ -48,3 +48,10 @@ def test_newton_solver_login_failure(monkeypatch: pytest.MonkeyPatch) -> None:
 
     with pytest.raises(RuntimeError, match="Style3D Sim login failed"):
         newton_solver._ensure_style3d_login()
+
+
+def test_auth_lifecycle_methods_are_exported() -> None:
+    from style3d_sim import _core, deactive, logout
+
+    assert _core.deactive is deactive
+    assert _core.logout is logout

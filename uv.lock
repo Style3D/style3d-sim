@@ -2363,7 +2363,6 @@ examples = [
     { name = "newton", extra = ["examples"] },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scipy", version = "1.18.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "torch" },
 ]
 locomotion = [
     { name = "ipywidgets" },
@@ -2407,7 +2406,6 @@ requires-dist = [
     { name = "rsl-rl-lib", marker = "extra == 'locomotion'", specifier = "==2.3.1" },
     { name = "scipy", marker = "extra == 'examples'", specifier = ">=1.14" },
     { name = "tensorboard", marker = "extra == 'locomotion'", specifier = ">=2.17" },
-    { name = "torch", marker = "extra == 'examples'", specifier = ">=2.7", index = "https://download.pytorch.org/whl/cu132" },
     { name = "torch", marker = "extra == 'locomotion'", specifier = ">=2.7", index = "https://download.pytorch.org/whl/cu132" },
     { name = "typing-extensions", specifier = ">=4.5" },
 ]

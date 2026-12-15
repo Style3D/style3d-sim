@@ -217,6 +217,31 @@ def test_affine_block_preconditioner_preserves_translation_only_proxy(framework)
 
 
 @pytest.mark.parametrize("framework", FRAMEWORKS)
+@pytest.mark.parametrize("body_count", [3, 65])
+def test_affine_block_preconditioner_uses_replica_residuals(framework, body_count):
+    # Exercise both the single-block and multi-block PCG paths with a shared local row map.
+    scene = newton.ModelBuilder(gravity=wp.vec3(0.0))
+    inertia = wp.mat33(0.4, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.6)
+    for _ in range(body_count):
+        scene.add_link(mass=2.0, inertia=inertia, lock_inertia=True)
+    builder = newton.ModelBuilder(gravity=wp.vec3(0.0))
+    builder.replicate(scene, 3)
+    model = builder.finalize(device="cuda:0")
+    solver = NewtonSolver(model)
+    assert solver.synreal_model.world_count == 3
+    _configure(solver, framework, enabled=True, nonlinear_iterations=1, linear_iterations=1)
+    state, output = model.state(), model.state()
+    wrench = np.random.default_rng(13).uniform(-1, 1, (model.body_count, 6)).astype(np.float32)
+    wrench[:body_count] = 0.0
+    state.clear_forces()
+    state.body_f.assign(wrench)
+    dt = 0.001
+    solver.step(state, output, model.control(), None, dt)
+    expected = dt * wrench / np.array([2.0, 2.0, 2.0, 0.4, 0.5, 0.6])
+    np.testing.assert_allclose(output.body_qd.numpy(), expected, rtol=0.003, atol=1.0e-6)
+
+
+@pytest.mark.parametrize("framework", FRAMEWORKS)
 def test_affine_block_preconditioner_refreshes_live_inertia_in_cuda_graph(framework):
     model, body, particle = _free_body_model(with_particle=True)
     solver = NewtonSolver(model)

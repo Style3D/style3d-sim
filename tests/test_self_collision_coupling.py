@@ -169,6 +169,22 @@ def test_self_contact_step_matches_coupled_normal_system(kind: str, full_hessian
         np.testing.assert_allclose(momentum, np.zeros(3), atol=2.0e-4, rtol=0.0)
 
 
+@pytest.mark.parametrize("drift", [0.0, 3.0])
+def test_edge_face_recovery_is_bounded_per_substep(drift: float) -> None:
+    scene = ContactScene("edge_face", True, s3d.NonlinearSolver.NEWTON)
+    scene.solver.config.nonlinear_iterations = 8
+    case = scene.case
+    common_velocity = drift * case.direction
+    scene.velocity_in.assign(np.tile(common_velocity, (len(case.masses), 1)).astype(np.float32))
+    scene.step()
+    displacement = scene.position_out.numpy() - case.positions - DT * common_velocity
+    # The edge still intersects the interior after one correction. Re-evaluating that
+    # intersection must not charge another full target for each nonlinear iteration.
+    relative = case.weights @ displacement @ case.direction
+    assert 0.0 < relative <= case.correction + 1.0e-6
+    np.testing.assert_allclose(case.masses @ displacement, 0.0, atol=2.0e-6)
+
+
 @pytest.mark.parametrize("kind", CONTACT_KINDS[:-1])
 @pytest.mark.parametrize("iterations", (1, 4))
 def test_moving_contact_converges_without_oscillating_between_newton_iterations(kind: str, iterations: int) -> None:

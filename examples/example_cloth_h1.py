@@ -14,8 +14,6 @@
 #
 ###########################################################################
 
-import copy
-
 import numpy as np
 import warp as wp
 from pxr import Usd, UsdGeom
@@ -96,7 +94,7 @@ class Example:
             tri_aniso_ke=wp.vec3(1.0e2, 1.0e2, 1.0e2) * 10.0,
             edge_aniso_ke=wp.vec3(1.0e-6, 1.0e-6, 1.0e-6) * 40.0,
         )
-        h1.add_world(cloth_builder)
+        h1.add_builder(cloth_builder)
 
         self.graph = None
         self.model = h1.finalize()
@@ -104,6 +102,18 @@ class Example:
         # The unpinned jacket needs cloth-to-shell friction to stay seated as the arms lower in SynReal.
         self.model.soft_contact_mu = 0.3 if self.solver_type == "synreal" else 0.0
         self.model.shape_material_mu.fill_(self.model.soft_contact_mu)
+        self.cloth_particle_count = self.model.particle_count
+        if self.solver_type == "synreal":
+            import style3d_sim as s3d
+
+            # Allocate states only after the solver appends its prescribed rigid proxies.
+            newton.eval_fk(self.model, self.model.joint_q, self.model.joint_qd, self.model)
+            self.cloth_solver = s3d.NewtonSolver(self.model)
+            self.cloth_solver.config.nonlinear_solver = s3d.NonlinearSolver.NEWTON
+            self.cloth_solver.config.nonlinear_iterations = 20
+            self.cloth_solver.config.linear_iterations = 5
+            self.cloth_solver.config.enable_self_collision = True
+            self.cloth_solver.config.self_collision_radius = 3.5e-3
         self.viewer.set_model(self.model)
         self.viewer.set_camera(wp.vec3(2.5, 0.0, 1.5), 0.0, 180.0)
 
@@ -184,20 +194,7 @@ class Example:
         # ------------------------------------------------------------------
         # Cloth solver
         # ------------------------------------------------------------------
-        if self.solver_type == "synreal":
-            import style3d_sim as s3d
-
-            # SynReal accepts prescribed contacts as world-space static targets. Keep the original
-            # shape-to-link mapping for IK, rendering, and collision generation, and share cloth arrays.
-            self.cloth_model = copy.copy(self.model)
-            self.cloth_model.shape_body = wp.full(self.model.shape_count, -1, dtype=wp.int32, device=self.model.device)
-            self.cloth_solver = s3d.NewtonSolver(self.cloth_model)
-            self.cloth_solver.config.nonlinear_solver = s3d.NonlinearSolver.NEWTON
-            self.cloth_solver.config.nonlinear_iterations = 20
-            self.cloth_solver.config.linear_iterations = 5
-            self.cloth_solver.config.enable_self_collision = True
-            self.cloth_solver.config.self_collision_radius = 3.5e-3
-        else:
+        if self.solver_type == "style3d":
             self.cloth_solver = newton.solvers.SolverStyle3D(
                 model=self.model,
                 iterations=self.iterations,
@@ -249,30 +246,6 @@ class Example:
         linear = (pos1 - pos0) / frame_dt + wp.cross(angular, wp.quat_rotate(new_rot, body_com[tid]))
         body_velocity[tid] = wp.spatial_vector(linear, angular)
 
-    @wp.kernel
-    def world_space_contacts(
-        count: wp.array[int],
-        shapes: wp.array[int],
-        shape_body: wp.array[int],
-        body_q: wp.array[wp.transform],
-        body_qd: wp.array[wp.spatial_vector],
-        body_com: wp.array[wp.vec3],
-        points: wp.array[wp.vec3],
-        velocities: wp.array[wp.vec3],
-    ):
-        index = wp.tid()
-        if index < count[0]:
-            body = shape_body[shapes[index]]
-            if body >= 0:
-                pose = body_q[body]
-                point = wp.transform_point(pose, points[index])
-                offset = point - wp.transform_point(pose, body_com[body])
-                velocities[index] = (
-                    wp.transform_vector(pose, velocities[index]) + wp.spatial_top(body_qd[body])
-                    + wp.cross(wp.spatial_bottom(body_qd[body]), offset)
-                )
-                points[index] = point
-
     def simulate(self):
         self.ik_solver.step(self.joint_q, self.joint_q, iterations=self.ik_iters)
         newton.eval_fk(self.model, self.joint_q_flat, self.model.joint_qd, self.state)
@@ -292,17 +265,6 @@ class Example:
             self.state.body_qd.assign(self.state1.body_qd)
             self.state.clear_forces()
             self.collision_pipeline.collide(self.state, self.contacts)
-            if self.solver_type == "synreal":
-                # Newton emits body-local contact points; normals are already in world space.
-                wp.launch(
-                    self.world_space_contacts, dim=self.contacts.soft_contact_max,
-                    inputs=[
-                        self.contacts.soft_contact_count, self.contacts.soft_contact_shape, self.model.shape_body,
-                        self.state.body_q, self.state.body_qd, self.model.body_com,
-                        self.contacts.soft_contact_body_pos, self.contacts.soft_contact_body_vel,
-                    ],
-                    device=self.model.device,
-                )
             self.cloth_solver.step(self.state, self.state1, self.control, self.contacts, self.sim_dt)
             (self.state, self.state1) = (self.state1, self.state)
 
@@ -384,6 +346,7 @@ class Example:
             self.state,
             "particles are within a reasonable volume",
             lambda q, qd: newton.math.vec_inside_limits(q, p_lower, p_upper),
+            indices=list(range(self.cloth_particle_count)),
         )
 
     def render(self):

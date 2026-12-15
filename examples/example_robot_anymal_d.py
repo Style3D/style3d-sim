@@ -85,6 +85,12 @@ class Example:
                 use_mujoco_contacts=use_mujoco_contacts,
             )
         else:
+            # The edited floating-base pose must also seed the affine proxy positions.
+            newton.eval_fk(self.model, self.model.joint_q, self.model.joint_qd, self.model)
+            # Each foot supports roughly a quarter of the robot's weight. The imported
+            # soft contact parameters allow several centimeters of static compression.
+            self.model.shape_material_ke.fill_(1.0e5)
+            self.model.shape_material_kd.fill_(1.0e3)
             self.solver = s3d.NewtonSolver(self.model)
 
         self.state_0 = self.model.state()
@@ -118,9 +124,9 @@ class Example:
 
     # simulate() performs one frame's worth of updates
     def simulate(self):
-        if not self.use_mujoco_contacts:
-            self.collision_pipeline.collide(self.state_0, self.contacts)
         for _ in range(self.sim_substeps):
+            if not self.use_mujoco_contacts:
+                self.collision_pipeline.collide(self.state_0, self.contacts)
             self.state_0.clear_forces()
 
             # apply forces to the model for picking, wind, etc
@@ -155,18 +161,14 @@ class Example:
             "all bodies are above the ground",
             lambda q, qd: q[2] > -0.006,
         )
-        # Only check velocities on CUDA where we run 500 frames (enough time to settle)
-        # On CPU we only run 10 frames and the robot is still falling (~0.65 m/s)
+        # The short CPU smoke test ends before the robot has settled.
         if self.device.is_cuda:
-            # fmt: off
             newton.examples.test_body_state(
                 self.model,
                 self.state_0,
                 "body velocities are small",
-                lambda q, qd: max(abs(qd))
-                < 0.25,  # Relaxed from 0.1 - collision pipeline has residual velocities up to ~0.2
+                lambda q, qd: max(abs(qd)) < 0.25,
             )
-            # fmt: on
 
     @staticmethod
     def create_parser():

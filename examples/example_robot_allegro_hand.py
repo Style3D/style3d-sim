@@ -28,7 +28,10 @@ from newton import JointTargetMode, ModelFlags
 
 @wp.kernel
 def move_hand(
-    joint_q_start: wp.array[wp.int32],
+    joint_qd_start: wp.array[wp.int32],
+    joint_target_q_start: wp.array[wp.int32],
+    joints_per_world: int,
+    finger_dofs: int,
     joint_limit_lower: wp.array[wp.float32],
     joint_limit_upper: wp.array[wp.float32],
     sim_time: wp.array[wp.float32],
@@ -40,16 +43,18 @@ def move_hand(
     joint_parent_xform: wp.array[wp.transform],
 ):
     world_id = wp.tid()
-    root_joint_id = world_id * 22
+    root_joint_id = world_id * joints_per_world
     t = sim_time[world_id]
 
-    root_dof_start = joint_q_start[root_joint_id]
+    # The free cube contributes seven coordinates but only six velocity DOFs per world.
+    root_dof_start = joint_qd_start[root_joint_id]
+    root_target_start = joint_target_q_start[root_joint_id]
 
     # animate the finger joints
-    for i in range(20):
+    for i in range(finger_dofs):
         di = root_dof_start + i
         target = wp.sin(t + float(i * 6) * 0.1) * 0.08 + 0.3
-        joint_target_q[di] = wp.clamp(
+        joint_target_q[root_target_start + i] = wp.clamp(
             target, joint_limit_lower[di], joint_limit_upper[di]
         )
 
@@ -105,18 +110,22 @@ class Example:
             hide_collision_shapes=True,
         )
 
-        # set joint targets and joint drive gains (only on hand, not the floating-body cube)
-        for i in range(allegro_hand.joint_dof_count - 6):
-            allegro_hand.joint_target_ke[i] = 150
-            allegro_hand.joint_target_kd[i] = 5
-            allegro_hand.joint_q[i] = 0.3
-            allegro_hand.joint_target_q[i] = 0.3
-            if allegro_hand.joint_label[i][-2:] == "_0":
-                allegro_hand.joint_q[i] = 0.6
-                allegro_hand.joint_target_q[i] = 0.6
-            allegro_hand.joint_target_mode[i] = int(JointTargetMode.POSITION)
-            if allegro_hand.joint_type[i] == newton.JointType.REVOLUTE:
-                allegro_hand.joint_armature[i] = 1e-2
+        self.joints_per_world = allegro_hand.joint_count
+        self.finger_dofs = allegro_hand.joint_qd_start[self.joints_per_world - 1]
+        # The fixed palm and fingertip joints occupy joint slots but have no DOFs.
+        for joint, kind in enumerate(allegro_hand.joint_type):
+            if kind != newton.JointType.REVOLUTE:
+                continue
+            dof = allegro_hand.joint_qd_start[joint]
+            initial = 0.6 if allegro_hand.joint_label[joint].endswith("_0") else 0.3
+            angle = float(np.clip(initial, allegro_hand.joint_limit_lower[dof], allegro_hand.joint_limit_upper[dof]))
+            coord = allegro_hand.joint_q_start[joint]
+            allegro_hand.joint_q[coord] = angle
+            allegro_hand.joint_target_q[coord] = angle
+            allegro_hand.joint_target_ke[dof] = 150
+            allegro_hand.joint_target_kd[dof] = 5
+            allegro_hand.joint_target_mode[dof] = int(JointTargetMode.POSITION)
+            allegro_hand.joint_armature[dof] = 1e-2
 
         # Update root pose of the cube (free joint)
         q = np.array(allegro_hand.joint_q)
@@ -190,7 +199,10 @@ class Example:
                 move_hand,
                 dim=self.world_count,
                 inputs=[
-                    self.model.joint_q_start,
+                    self.model.joint_qd_start,
+                    self.model.joint_target_q_start,
+                    self.joints_per_world,
+                    self.finger_dofs,
                     self.model.joint_limit_lower,
                     self.model.joint_limit_upper,
                     self.world_time,
@@ -229,6 +241,11 @@ class Example:
     def test_final(self):
         num_bodies_per_world = self.model.body_count // self.world_count
         cubes_held = 0
+        targets = self.control.joint_target_q.numpy().reshape(self.world_count, -1)
+        fingers = targets[:, : self.finger_dofs]
+        np.testing.assert_allclose(fingers, np.broadcast_to(fingers[0], fingers.shape))
+        initial = self.model.joint_target_q.numpy().reshape(targets.shape)
+        np.testing.assert_array_equal(targets[:, self.finger_dofs :], initial[:, self.finger_dofs :])
 
         for i in range(self.world_count):
             world_offset = i * num_bodies_per_world

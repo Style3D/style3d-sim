@@ -221,7 +221,7 @@ def test_joint_armature_handles_replicated_worlds_during_cuda_graph_replay(armat
         "position-clipped", "combined-clipped",
     ],
 )
-def test_joint_drive_modes_and_aggregate_limit_match_mujoco(kind, mode, kp, target_velocity, limit, expected_actuator):
+def test_joint_drive_modes_and_aggregate_limit(kind, mode, kp, target_velocity, limit, expected_actuator):
     # A nonzero external force distinguishes clipping actuator force from
     # clipping the sum of actuator and externally applied generalized force.
     options = dict(
@@ -232,10 +232,27 @@ def test_joint_drive_modes_and_aggregate_limit_match_mujoco(kind, mode, kp, targ
     mujoco = _make_scene(kind, "mujoco", **options)
     feedback = synreal[1].enable_joint_drive_feedback()
     actual, _ = _advance(synreal, kind)
-    expected, _ = _advance(mujoco, kind)
+    mujoco_velocity, _ = _advance(mujoco, kind)
     np.testing.assert_allclose(mujoco[1].mj_data.qfrc_actuator[-1], expected_actuator, rtol=1.0e-5, atol=1.0e-6)
     np.testing.assert_allclose(feedback.numpy()[-1], 0.8 + expected_actuator, rtol=1.0e-5, atol=1.0e-5)
-    np.testing.assert_allclose(actual - 0.7, expected - 0.7, rtol=0.025, atol=5.0e-5)
+
+    # MuJoCo implicitfast freezes position feedback at the step start and keeps
+    # the velocity derivative even under saturation. Check its update separately.
+    inertia = 0.04 if kind == "revolute" else 2.0
+    dt = 0.00125
+    position = mode in (newton.JointTargetMode.POSITION, newton.JointTargetMode.POSITION_VELOCITY)
+    velocity = mode in (newton.JointTargetMode.VELOCITY, newton.JointTargetMode.POSITION_VELOCITY)
+    stiffness = kp if position else 0.0
+    damping = 2.0 if position or velocity else 0.0
+    expected_delta = dt * (0.8 + expected_actuator) / (inertia + damping * dt)
+    np.testing.assert_allclose(mujoco_velocity - 0.7, expected_delta, rtol=0.025, atol=5.0e-5)
+
+    # Solve the backward Euler balance at q_next = dt * v_next. Clipping the free
+    # root to the two constant-effort solutions gives the exact piecewise root.
+    command = stiffness * 0.2 + damping * (target_velocity if velocity else 0.0)
+    free_velocity = (inertia * 0.7 + dt * (0.8 + command)) / (inertia + dt * (damping + dt * stiffness))
+    expected_delta = np.clip(free_velocity - 0.7, dt * (0.8 - limit) / inertia, dt * (0.8 + limit) / inertia)
+    np.testing.assert_allclose(actual - 0.7, expected_delta, rtol=0.025, atol=5.0e-5)
 
 
 @pytest.mark.parametrize("kind", ["revolute", "prismatic"])

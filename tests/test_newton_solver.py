@@ -3365,7 +3365,8 @@ def test_newton_solver_shares_replicated_rigid_model_data(world_count: int) -> N
 
 
 @pytest.mark.skipif(not wp.is_cuda_available(), reason="NewtonSolver requires CUDA")
-def test_newton_solver_rejects_cross_world_soft_contact() -> None:
+@pytest.mark.parametrize("local_ground", [False, True])
+def test_newton_solver_rejects_cross_world_soft_contact(local_ground: bool) -> None:
     scene = ModelBuilder(up_axis=newton.Axis.Z, gravity=wp.vec3(0.0))
     scene.add_particle(pos=wp.vec3(0.0), vel=wp.vec3(0.0), mass=1.0, radius=0.1)
     body = scene.add_body(
@@ -3373,9 +3374,14 @@ def test_newton_solver_rejects_cross_world_soft_contact() -> None:
         inertia=wp.mat33(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0),
         lock_inertia=True,
     )
-    scene.add_shape_box(body, hx=0.1, hy=0.1, hz=0.1)
+    if local_ground:
+        scene.add_ground_plane()
+    else:
+        scene.add_shape_box(body, hx=0.1, hy=0.1, hz=0.1)
     builder = ModelBuilder(up_axis=newton.Axis.Z, gravity=wp.vec3(0.0))
     builder.replicate(scene, 2)
+    if local_ground:
+        builder.add_ground_plane()
 
     model = builder.finalize(device="cuda:0")
     state_in = model.state()
@@ -3383,6 +3389,7 @@ def test_newton_solver_rejects_cross_world_soft_contact() -> None:
     solver = NewtonSolver(model)
     assert solver.synreal_model.world_count == 2
     assert solver.synreal_model.shape_replicated_count == 1
+    assert solver.synreal_model.shape_count == 1 + int(local_ground)
     initial_positions = state_in.particle_q.numpy().copy()
     contacts = SimpleNamespace(
         rigid_contact_max=0,
@@ -3607,6 +3614,29 @@ def test_newton_solver_adds_rigid_body_proxies() -> None:
 
     assert solver is not None
     assert model.synreal_affine_body_ids.numpy().tolist() == [0]
+
+
+@pytest.mark.skipif(not wp.is_cuda_available(), reason="NewtonSolver requires CUDA")
+def test_global_and_local_particles_read_live_gravity_on_replay() -> None:
+    builder = newton.ModelBuilder(gravity=wp.vec3(0.0))
+    builder.add_particle(pos=wp.vec3(0.0), vel=wp.vec3(0.0), mass=1.0)
+    for mass in (1.0, 2.0):
+        builder.begin_world()
+        builder.add_particle(pos=wp.vec3(0.0), vel=wp.vec3(0.0), mass=mass)
+        builder.end_world()
+    model = builder.finalize(device="cuda:0")
+    solver = NewtonSolver(model)
+    solver.config.nonlinear_iterations = 0
+    initial, start, end = model.state(), model.state(), model.state()
+    dt = 0.01
+    with wp.ScopedCapture(device=model.device) as capture:
+        start.assign(initial)
+        solver.step(start, end, None, None, dt)
+    for scale in (1.0, -2.0):
+        gravity = scale * np.diag(np.array([1.0, 2.0, 3.0], dtype=np.float32))
+        model.set_gravity(gravity)
+        wp.capture_launch(capture.graph)
+        np.testing.assert_allclose(end.particle_qd.numpy(), dt * gravity[model.particle_world.numpy()], atol=1.0e-6)
 
 
 @pytest.mark.skipif(not wp.is_cuda_available(), reason="NewtonSolver requires CUDA")

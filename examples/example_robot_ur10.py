@@ -39,11 +39,9 @@ def update_joint_target_trajectory_kernel(
 
     num_dofs = joint_target.shape[2]
     for dof in range(num_dofs):
-        # add world_idx here to make the sequence of dofs different for each world
-        di = (dof + world_idx) % num_dofs
         joint_target[world_idx, 0, dof] = wp.lerp(
-            joint_target_trajectory[step, world_idx, di],
-            joint_target_trajectory[step + 1, world_idx, di],
+            joint_target_trajectory[step, world_idx, dof],
+            joint_target_trajectory[step + 1, world_idx, dof],
             wp.frac(t),
         )
 
@@ -88,7 +86,7 @@ class Example:
             ur10.joint_target_mode[i] = int(JointTargetMode.POSITION)
 
         builder = newton.ModelBuilder()
-        builder.replicate(ur10, self.world_count, spacing=(2, 2, 0))
+        builder.replicate(ur10, self.world_count)
 
         # set random joint configurations
         rng = np.random.default_rng(42)
@@ -120,8 +118,9 @@ class Example:
             self.solver.config.nonlinear_solver = s3d.NonlinearSolver.NEWTON
             self.solver.config.inertia_mode = s3d.InertiaMode.MIDPOINT_CAYLEY
             self.solver.config.joint_constraint_primal_iterations = 2
-            self.solver.config.nonlinear_iterations = 20
-            self.solver.config.linear_iterations = 5
+            # Resolve coupled wrist and shoulder motion before updating the joint multipliers.
+            self.solver.config.nonlinear_iterations = 5
+            self.solver.config.linear_iterations = 20
 
         self.state_0 = self.model.state()
         self.state_1 = self.model.state()
@@ -135,7 +134,7 @@ class Example:
             "Number of worlds must match the number of articulations"
         )
         dof_count = self.articulation_view.joint_dof_count
-        joint_target_trajectory = np.zeros((0, self.world_count, dof_count), dtype=np.float32)
+        segments = []
 
         self.control_speed = 50.0
 
@@ -153,9 +152,7 @@ class Example:
             # first determine the phase shift such that the signal starts at the dof's initial joint_q
             limit_range = upper - lower
             normalized = (joint_q[:, i] - lower) / limit_range * 2.0 - 1.0
-            phase_shift = np.zeros(self.articulation_view.count)
-            mask = abs(normalized) < 1.0
-            phase_shift[mask] = np.arcsin(normalized[mask])
+            phase_shift = np.arcsin(np.clip(normalized, -1.0, 1.0))
 
             traj = np.sin(np.linspace(phase_shift, 2 * np.pi + phase_shift, int(limit_range * 50)))
             traj = traj * (upper - lower) * 0.5 + 0.5 * (upper + lower)
@@ -163,14 +160,21 @@ class Example:
             target_trajectory = np.tile(joint_q, (len(traj), 1, 1))
             target_trajectory[:, :, i] = traj
 
-            joint_target_trajectory = np.concatenate((joint_target_trajectory, target_trajectory), axis=0)
+            segments.append(target_trajectory)
 
+        # Rotate whole motion segments so every joint starts at its own initial angle in every world.
+        joint_target_trajectory = np.concatenate(segments, axis=0)
+        starts = np.cumsum([0] + [len(segment) for segment in segments[:-1]])
+        for world in range(1, self.world_count):
+            offset = starts[world % dof_count]
+            joint_target_trajectory[:, world] = np.roll(joint_target_trajectory[:, world], -offset, axis=0)
         self.joint_target_trajectory = wp.array(joint_target_trajectory, dtype=wp.float32, device=self.device)
         self.time_step = wp.zeros(self.world_count, dtype=wp.float32, device=self.device)
 
         self.ctrl = self.articulation_view.get_attribute("joint_target_q", self.control)
 
         self.viewer.set_model(self.model)
+        self.viewer.set_world_offsets((2.0, 2.0, 0.0))
 
         self.capture()
 
@@ -219,6 +223,8 @@ class Example:
         body_qd = self.state_0.body_qd.numpy()
         if not np.isfinite(body_q).all() or not np.isfinite(body_qd).all():
             raise ValueError("UR10 body state contains non-finite values")
+        if np.max(np.abs(body_qd)) > 50.0:
+            raise ValueError("UR10 body velocity diverged while tracking the sinusoidal target")
 
     @staticmethod
     def create_parser():

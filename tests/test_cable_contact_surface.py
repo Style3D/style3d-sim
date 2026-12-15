@@ -74,7 +74,8 @@ def test_capsule_material_spin_uses_surface_friction_anchor(framework, friction_
 @pytest.mark.parametrize("builder_type", [newton.ModelBuilder, s3d.ModelBuilder])
 @pytest.mark.parametrize("framework", [s3d.NonlinearSolver.NEWTON, s3d.NonlinearSolver.PD_NEWTON])
 @pytest.mark.parametrize("hard_contact", [False, True])
-def test_prescribed_kinematic_surface_transmits_traction(builder_type, framework, hard_contact):
+@pytest.mark.parametrize("motion", ["pose", "linear_velocity", "angular_velocity"])
+def test_prescribed_kinematic_surface_transmits_traction(builder_type, framework, hard_contact, motion):
     builder = builder_type(gravity=wp.vec3(0.0))
     cfg = newton.ModelBuilder.ShapeConfig(density=0.0, ke=1.0e4, kd=0.0, kf=1.0e4, mu=1.0)
     inertia = wp.mat33(0.1, 0.0, 0.0, 0.0, 0.1, 0.0, 0.0, 0.0, 0.1)
@@ -86,7 +87,7 @@ def test_prescribed_kinematic_surface_transmits_traction(builder_type, framework
     builder.body_flags[surface] = int(newton.BodyFlags.KINEMATIC)
     builder.add_shape_box(body=surface, hx=1.0, hy=1.0, hz=0.1, cfg=cfg)
     sphere = builder.add_body(
-        xform=wp.transform(wp.vec3(0.0, 0.0, 0.09), wp.quat_identity()),
+        xform=wp.transform(wp.vec3(0.4, 0.0, 0.09), wp.quat_identity()),
         mass=1.0, inertia=inertia, lock_inertia=True,
     )
     builder.add_shape_sphere(body=sphere, radius=0.1, cfg=cfg)
@@ -104,8 +105,15 @@ def test_prescribed_kinematic_surface_transmits_traction(builder_type, framework
 
     state_in, state_out = model.state(), model.state()
     poses = state_in.body_q.numpy()
-    poses[surface, 0] += 1.0e-3
+    velocities = state_in.body_qd.numpy()
+    if motion == "pose":
+        poses[surface, 0] += 1.0e-3
+    elif motion == "linear_velocity":
+        velocities[surface, 0] = 1.0
+    else:
+        velocities[surface, 5] = 2.5
     state_in.body_q.assign(poses)
+    state_in.body_qd.assign(velocities)
     pipeline = newton.CollisionPipeline(model)
     contacts = pipeline.contacts()
     pipeline.collide(state_in, contacts)
@@ -113,4 +121,6 @@ def test_prescribed_kinematic_surface_transmits_traction(builder_type, framework
     state_in.clear_forces()
     solver.step(state_in, state_out, model.control(), contacts, 1.0e-3)
     np.testing.assert_allclose(state_out.body_q.numpy()[surface], poses[surface], atol=1.0e-7)
-    assert state_out.body_qd.numpy()[sphere, 0] > 1.0e-3
+    np.testing.assert_allclose(state_out.body_qd.numpy()[surface], velocities[surface], atol=1.0e-7)
+    tangent_axis = 1 if motion == "angular_velocity" else 0
+    assert state_out.body_qd.numpy()[sphere, tangent_axis] > 1.0e-3

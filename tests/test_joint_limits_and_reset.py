@@ -30,6 +30,24 @@ def test_angular_stop_reacts_without_motor_and_preserves_momentum(sign, floating
         np.testing.assert_allclose(body_velocity.sum(), 0.0, atol=2.0e-5)
 
 
+@pytest.mark.parametrize("sign", [-1, 1])
+@pytest.mark.parametrize("iterations", [5, 6])
+def test_first_angular_impact_damps_only_the_penetration(sign, iterations):
+    dt = 0.005
+    free_travel = 0.003
+    ke, kd = 1000.0, 20.0
+    scene = _make_scene(
+        "revolute", "synreal", initial_position=sign * (0.2 - free_travel), initial_velocity=sign,
+        lower_limit=-0.2, upper_limit=0.2, limit_ke=ke, limit_kd=kd, effort_limit=0.0,
+    )
+    scene[1].config.nonlinear_iterations = iterations
+    velocity, _ = _advance(scene, "revolute", dt=dt)
+    # Only the final part of the angular displacement compresses the stop.
+    effective_gain = ke * dt + kd
+    expected = sign * (0.04 + effective_gain * free_travel) / (0.04 + effective_gain * dt)
+    np.testing.assert_allclose(velocity, expected, rtol=0.003)
+
+
 @pytest.mark.parametrize("q, velocity", [(0.0, 0.3), (0.22, -1.0), (-0.22, 1.0)])
 @pytest.mark.parametrize("framework", [s3d.NonlinearSolver.NEWTON, s3d.NonlinearSolver.PD_NEWTON])
 def test_angular_stop_is_inactive_inside_range_and_does_not_attract(q, velocity, framework):

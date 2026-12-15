@@ -1,9 +1,6 @@
-# SPDX-FileCopyrightText: Copyright (c) 2026 Zhejiang Linctex Digital Technology Ltd.
-# SPDX-License-Identifier: Apache-2.0
-
 """
 
-Native bindings for Style3D Sim.
+Native bindings for Synreal Solver.
 
 Array fields are represented by non-owning Span objects that refer to CUDA
 device memory. The caller is responsible for keeping every referenced device
@@ -12,21 +9,17 @@ allocation alive for as long as native code may access it.
 from __future__ import annotations
 import collections.abc
 import typing
-__all__: list[str] = [
-    'AffineBodyRigidityModel', 'Config', 'Contact', 'Control', 'InertiaMode', 'JointConstraintMode',
-    'LogLevel', 'Model', 'NonlinearSolver', 'Solver', 'Span', 'State', 'deactive',
-    'is_logged_in', 'login', 'logout', 'set_log_callback',
-]
+__all__: list[str] = ['AffineBodyRigidityModel', 'Config', 'Contact', 'Control', 'InertiaMode', 'JointConstraintMode', 'LogLevel', 'Model', 'NonlinearSolver', 'Solver', 'Span', 'State', 'deactive', 'is_logged_in', 'login', 'logout', 'set_log_callback']
 class AffineBodyRigidityModel:
     """
     Members:
-
+    
       CO_ROTATED
-
+    
       ABD_ORTHOGONALITY
-
+    
       SIX_SPRINGS
-
+    
       SO3_AUGMENTED_LAGRANGIAN
     """
     ABD_ORTHOGONALITY: typing.ClassVar[AffineBodyRigidityModel]  # value = <AffineBodyRigidityModel.ABD_ORTHOGONALITY: 1>
@@ -70,9 +63,9 @@ class AffineBodyRigidityModel:
         ...
 class Config:
     """
-
-    Runtime configuration for a Style3D Sim solver.
-
+    
+    Runtime configuration for a Synreal solver.
+    
     Changes made through ``solver.config`` affect subsequent direct step calls.
     Previously captured CUDA graphs must be rebuilt after a configuration change.
     """
@@ -82,13 +75,17 @@ class Config:
         """
     @property
     def affine_body_block_preconditioner(self) -> bool:
-        """Use a full affine-body block inverse as the PCG preconditioner."""
+        """
+        Use a full affine-body block inverse as the PCG preconditioner.
+        """
     @affine_body_block_preconditioner.setter
     def affine_body_block_preconditioner(self, arg0: bool) -> None:
         ...
     @property
     def affine_body_contact_block_preconditioner(self) -> bool:
-        """Include hard-contact cross terms in affine-body PCG blocks; the contact operator is unchanged."""
+        """
+        Include hard-contact cross terms in affine-body PCG blocks without changing the contact operator.
+        """
     @affine_body_contact_block_preconditioner.setter
     def affine_body_contact_block_preconditioner(self, arg0: bool) -> None:
         ...
@@ -117,9 +114,49 @@ class Config:
     def air_density(self, arg1: typing.SupportsFloat | typing.SupportsIndex) -> None:
         ...
     @property
+    def cable_angular_beta(self) -> float:
+        """
+        Cable bend/twist penalty ramp per nonlinear iteration; zero uses authored stiffness.
+        """
+    @cable_angular_beta.setter
+    def cable_angular_beta(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
+        ...
+    @property
+    def cable_angular_k_start(self) -> float:
+        """
+        Initial cable bend/twist penalty when the angular penalty ramp is enabled.
+        """
+    @cable_angular_k_start.setter
+    def cable_angular_k_start(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
+        ...
+    @property
+    def cable_linear_beta(self) -> float:
+        """
+        Cable stretch/shear penalty ramp per nonlinear iteration; zero uses authored stiffness.
+        """
+    @cable_linear_beta.setter
+    def cable_linear_beta(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
+        ...
+    @property
+    def cable_linear_k_start(self) -> float:
+        """
+        Initial cable stretch/shear penalty when the linear penalty ramp is enabled.
+        """
+    @cable_linear_k_start.setter
+    def cable_linear_k_start(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
+        ...
+    @property
+    def cable_penalty_gamma(self) -> float:
+        """
+        Cable penalty decay per step, clamped to its initial floor and authored cap.
+        """
+    @cable_penalty_gamma.setter
+    def cable_penalty_gamma(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
+        ...
+    @property
     def constraint_alpha(self) -> float:
         """
-        Shared dimensionless mass-normalized penalty for affine rigidity, generated joint constraints, and hard distance constraints. Zero disables all three.
+        Shared dimensionless mass-normalized penalty for affine rigidity, generated joint constraints and hard distance constraints. Zero disables all three.
         """
     @constraint_alpha.setter
     def constraint_alpha(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
@@ -127,7 +164,7 @@ class Config:
     @property
     def enable_collision_hessian_non_diagonal(self) -> bool:
         """
-        Include coupled contact tangents for rigid, particle-shape, and all self-collision contacts. False keeps their diagonal approximation; full-surface and angular-friction tangents remain coupled.
+        Include coupled contact tangents for rigid, particle-shape, and all self-collision contacts, False keeps their diagonal approximation; full-surface and angular-friction tangents remain coupled.
         """
     @enable_collision_hessian_non_diagonal.setter
     def enable_collision_hessian_non_diagonal(self, arg0: bool) -> None:
@@ -205,12 +242,20 @@ class Config:
     def nonlinear_solver(self, arg0: NonlinearSolver) -> None:
         ...
     @property
-    def rolling_friction_velocity_epsilon(self) -> float:
+    def rigid_contact_alpha(self) -> float:
         """
-        Positive contact angular-speed regularization for rolling and torsional friction [rad/s].
+        Hard-contact C0 stabilization in [0, 1].
         """
-    @rolling_friction_velocity_epsilon.setter
-    def rolling_friction_velocity_epsilon(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
+    @rigid_contact_alpha.setter
+    def rigid_contact_alpha(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
+        ...
+    @property
+    def rigid_contact_beta(self) -> float:
+        """
+        Hard-contact penalty ramp per iteration.
+        """
+    @rigid_contact_beta.setter
+    def rigid_contact_beta(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
         ...
     @property
     def rigid_contact_friction_epsilon(self) -> float:
@@ -221,76 +266,52 @@ class Config:
     def rigid_contact_friction_epsilon(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
         ...
     @property
+    def rigid_contact_gamma(self) -> float:
+        """
+        Hard-contact history decay in [0, 1].
+        """
+    @rigid_contact_gamma.setter
+    def rigid_contact_gamma(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
+        ...
+    @property
     def rigid_contact_hard(self) -> bool:
-        """Use augmented-Lagrangian normal contact and displacement-based Coulomb friction."""
+        """
+        Use augmented-Lagrangian normal contact and displacement-based Coulomb friction.
+        """
     @rigid_contact_hard.setter
     def rigid_contact_hard(self, arg0: bool) -> None:
         ...
     @property
     def rigid_contact_history(self) -> bool:
-        """Warm-start hard-contact multipliers through Contact.match_index."""
+        """
+        Warm-start hard-contact multipliers through Contact.match_index.
+        """
     @rigid_contact_history.setter
     def rigid_contact_history(self, arg0: bool) -> None:
         ...
     @property
-    def rigid_contact_sliding_tangent(self) -> bool:
-        """Experimental Coulomb disk tangent; keep False for validated profiles because coupled ADMM can diverge."""
-    @rigid_contact_sliding_tangent.setter
-    def rigid_contact_sliding_tangent(self, arg0: bool) -> None:
-        ...
-    @property
-    def rigid_contact_alpha(self) -> float:
-        """Hard-contact C0 stabilization in [0, 1]."""
-    @rigid_contact_alpha.setter
-    def rigid_contact_alpha(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
-        ...
-    @property
-    def rigid_contact_beta(self) -> float:
-        """Hard-contact penalty ramp per iteration."""
-    @rigid_contact_beta.setter
-    def rigid_contact_beta(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
-        ...
-    @property
-    def rigid_contact_gamma(self) -> float:
-        """Hard-contact history decay in [0, 1]."""
-    @rigid_contact_gamma.setter
-    def rigid_contact_gamma(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
-        ...
-    @property
     def rigid_contact_k_start(self) -> float:
-        """Initial hard-contact penalty when ramping is enabled."""
+        """
+        Initial hard-contact penalty when the penalty ramp is enabled.
+        """
     @rigid_contact_k_start.setter
     def rigid_contact_k_start(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
         ...
     @property
-    def cable_linear_beta(self) -> float:
-        """Stretch/shear penalty ramp per nonlinear iteration; zero uses authored stiffness."""
-    @cable_linear_beta.setter
-    def cable_linear_beta(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
+    def rigid_contact_sliding_tangent(self) -> bool:
+        """
+        Differentiate the hard-contact Coulomb disk at fixed normal load; False keeps the legacy tangent.
+        """
+    @rigid_contact_sliding_tangent.setter
+    def rigid_contact_sliding_tangent(self, arg0: bool) -> None:
         ...
     @property
-    def cable_angular_beta(self) -> float:
-        """Bend/twist penalty ramp per nonlinear iteration; zero uses authored stiffness."""
-    @cable_angular_beta.setter
-    def cable_angular_beta(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
-        ...
-    @property
-    def cable_penalty_gamma(self) -> float:
-        """Per-step cable penalty decay, bounded by the configured seed and authored cap."""
-    @cable_penalty_gamma.setter
-    def cable_penalty_gamma(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
-        ...
-    @property
-    def cable_linear_k_start(self) -> float:
-        """Stretch/shear penalty seed used only when cable_linear_beta is positive."""
-    @cable_linear_k_start.setter
-    def cable_linear_k_start(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
-        ...
-    @property
-    def cable_angular_k_start(self) -> float:
-        """Bend/twist penalty seed used only when cable_angular_beta is positive."""
-    @cable_angular_k_start.setter
-    def cable_angular_k_start(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
+    def rolling_friction_velocity_epsilon(self) -> float:
+        """
+        Positive contact angular-speed regularization for rolling and torsional friction [rad/s].
+        """
+    @rolling_friction_velocity_epsilon.setter
+    def rolling_friction_velocity_epsilon(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
         ...
     @property
     def self_collision_edge_edge_stiffness(self) -> float:
@@ -342,13 +363,21 @@ class Config:
         ...
 class Contact:
     """
-
+    
     Non-owning views of Newton rigid- and soft-contact buffers consumed by the native solver.
     """
     def __init__(self) -> None:
         """
         Create an empty contact view.
         """
+    @property
+    def contact_force(self) -> Span:
+        """
+        Optional wrench output, rigid rows followed by soft rows.
+        """
+    @contact_force.setter
+    def contact_force(self, arg1: Span) -> None:
+        ...
     @property
     def count(self) -> Span:
         """
@@ -359,21 +388,11 @@ class Contact:
         ...
     @property
     def history_refresh(self) -> bool:
-        """False reuses current contact rows between collision refreshes."""
+        """
+        False reuses current contact rows between collision refreshes.
+        """
     @history_refresh.setter
     def history_refresh(self, arg0: bool) -> None:
-        ...
-    @property
-    def match_index(self) -> Span:
-        """Optional current-to-previous collision row correspondence for contact warm starts."""
-    @match_index.setter
-    def match_index(self, arg1: Span) -> None:
-        ...
-    @property
-    def contact_force(self) -> Span:
-        """Optional wrench output, rigid rows followed by soft rows."""
-    @contact_force.setter
-    def contact_force(self, arg1: Span) -> None:
         ...
     @property
     def margin0(self) -> Span:
@@ -390,6 +409,14 @@ class Contact:
         """
     @margin1.setter
     def margin1(self, arg1: Span) -> None:
+        ...
+    @property
+    def match_index(self) -> Span:
+        """
+        Optional current-to-previous collision row correspondence for contact warm starts.
+        """
+    @match_index.setter
+    def match_index(self, arg1: Span) -> None:
         ...
     @property
     def max_count(self) -> int:
@@ -410,7 +437,7 @@ class Contact:
     @property
     def offset0(self) -> Span:
         """
-        Optional body-frame radial offset from the first contact point to its friction surface anchor.
+        Body-local first-shape friction surface offsets.
         """
     @offset0.setter
     def offset0(self, arg1: Span) -> None:
@@ -418,7 +445,7 @@ class Contact:
     @property
     def offset1(self) -> Span:
         """
-        Optional body-frame radial offset from the second contact point to its friction surface anchor.
+        Body-local second-shape friction surface offsets.
         """
     @offset1.setter
     def offset1(self, arg1: Span) -> None:
@@ -537,7 +564,7 @@ class Contact:
         ...
 class Control:
     """
-
+    
     Non-owning views of Newton joint-control buffers consumed by the native solver.
     """
     def __init__(self) -> None:
@@ -545,18 +572,20 @@ class Control:
         Create an empty control view.
         """
     @property
+    def joint_drive_velocities(self) -> Span:
+        """
+        Optional device span containing pre-prediction velocity per joint drive state.
+        """
+    @joint_drive_velocities.setter
+    def joint_drive_velocities(self, arg1: Span) -> None:
+        ...
+    @property
     def joint_f(self) -> Span:
         """
         Device span containing generalized feedforward joint forces.
         """
     @joint_f.setter
     def joint_f(self, arg1: Span) -> None:
-        ...
-    @property
-    def joint_drive_velocities(self) -> Span:
-        """Optional beginning-of-step scalar joint velocities, indexed by drive state."""
-    @joint_drive_velocities.setter
-    def joint_drive_velocities(self, arg1: Span) -> None:
         ...
     @property
     def joint_target_q(self) -> Span:
@@ -585,17 +614,17 @@ class Control:
 class InertiaMode:
     """
     Members:
-
+    
       EXPLICIT_EULER
-
+    
       IMPLICIT_EULER
-
+    
       LIE_GROUP_MIDPOINT
-
+    
       MIDPOINT_CAYLEY
-
+    
       NONE
-
+    
       VBD_SEMI_IMPLICIT
     """
     EXPLICIT_EULER: typing.ClassVar[InertiaMode]  # value = <InertiaMode.EXPLICIT_EULER: 0>
@@ -604,7 +633,7 @@ class InertiaMode:
     MIDPOINT_CAYLEY: typing.ClassVar[InertiaMode]  # value = <InertiaMode.MIDPOINT_CAYLEY: 3>
     NONE: typing.ClassVar[InertiaMode]  # value = <InertiaMode.NONE: 4>
     VBD_SEMI_IMPLICIT: typing.ClassVar[InertiaMode]  # value = <InertiaMode.VBD_SEMI_IMPLICIT: 5>
-    __members__: typing.ClassVar[dict[str, InertiaMode]]
+    __members__: typing.ClassVar[dict[str, InertiaMode]]  # value = {'EXPLICIT_EULER': <InertiaMode.EXPLICIT_EULER: 0>, 'IMPLICIT_EULER': <InertiaMode.IMPLICIT_EULER: 1>, 'LIE_GROUP_MIDPOINT': <InertiaMode.LIE_GROUP_MIDPOINT: 2>, 'MIDPOINT_CAYLEY': <InertiaMode.MIDPOINT_CAYLEY: 3>, 'NONE': <InertiaMode.NONE: 4>, 'VBD_SEMI_IMPLICIT': <InertiaMode.VBD_SEMI_IMPLICIT: 5>}
     @typing.overload
     def __eq__(self, other: InertiaMode) -> bool:
         ...
@@ -642,9 +671,9 @@ class InertiaMode:
 class JointConstraintMode:
     """
     Members:
-
+    
       PENALTY
-
+    
       AUGMENTED_LAGRANGIAN
     """
     AUGMENTED_LAGRANGIAN: typing.ClassVar[JointConstraintMode]  # value = <JointConstraintMode.AUGMENTED_LAGRANGIAN: 1>
@@ -687,13 +716,13 @@ class JointConstraintMode:
 class LogLevel:
     """
     Members:
-
+    
       INFO
-
+    
       ERROR
-
+    
       DEBUG
-
+    
       WARNING
     """
     DEBUG: typing.ClassVar[LogLevel]  # value = <LogLevel.DEBUG: 2>
@@ -743,9 +772,9 @@ class LogLevel:
         ...
 class Model:
     """
-
+    
     Simulation topology and physical parameters consumed by a Solver.
-
+    
     All array properties are non-owning views of CUDA device memory. Their device
     allocations must remain valid while the solver uses this model.
     """
@@ -776,66 +805,6 @@ class Model:
         """
     @body_centers_of_mass.setter
     def body_centers_of_mass(self, arg1: Span) -> None:
-        ...
-    @property
-    def cable_count(self) -> int:
-        ...
-    @cable_count.setter
-    def cable_count(self, value: int) -> None:
-        ...
-    @property
-    def cable_body_indices(self) -> Span:
-        ...
-    @cable_body_indices.setter
-    def cable_body_indices(self, value: Span) -> None:
-        ...
-    @property
-    def cable_parent_transforms(self) -> Span:
-        ...
-    @cable_parent_transforms.setter
-    def cable_parent_transforms(self, value: Span) -> None:
-        ...
-    @property
-    def cable_child_transforms(self) -> Span:
-        ...
-    @cable_child_transforms.setter
-    def cable_child_transforms(self, value: Span) -> None:
-        ...
-    @property
-    def cable_stiffnesses(self) -> Span:
-        ...
-    @cable_stiffnesses.setter
-    def cable_stiffnesses(self, value: Span) -> None:
-        ...
-    @property
-    def cable_dampings(self) -> Span:
-        ...
-    @cable_dampings.setter
-    def cable_dampings(self, value: Span) -> None:
-        ...
-    @property
-    def cable_rest_bend_twist(self) -> Span:
-        ...
-    @cable_rest_bend_twist.setter
-    def cable_rest_bend_twist(self, value: Span) -> None:
-        ...
-    @property
-    def cable_angular_bias(self) -> Span:
-        ...
-    @cable_angular_bias.setter
-    def cable_angular_bias(self, value: Span) -> None:
-        ...
-    @property
-    def cable_angular_hessian(self) -> Span:
-        ...
-    @cable_angular_hessian.setter
-    def cable_angular_hessian(self, value: Span) -> None:
-        ...
-    @property
-    def cable_enabled(self) -> Span:
-        ...
-    @cable_enabled.setter
-    def cable_enabled(self, value: Span) -> None:
         ...
     @property
     def body_count(self) -> int:
@@ -1044,6 +1013,86 @@ class Model:
         """
     @body_state_count.setter
     def body_state_count(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
+        ...
+    @property
+    def cable_angular_bias(self) -> Span:
+        """
+        Per-state angular Dahl stress.
+        """
+    @cable_angular_bias.setter
+    def cable_angular_bias(self, arg1: Span) -> None:
+        ...
+    @property
+    def cable_angular_hessian(self) -> Span:
+        """
+        Per-state Dahl tangent.
+        """
+    @cable_angular_hessian.setter
+    def cable_angular_hessian(self, arg1: Span) -> None:
+        ...
+    @property
+    def cable_body_indices(self) -> Span:
+        """
+        Cable affine-body pairs.
+        """
+    @cable_body_indices.setter
+    def cable_body_indices(self, arg1: Span) -> None:
+        ...
+    @property
+    def cable_child_transforms(self) -> Span:
+        """
+        Child joint frames.
+        """
+    @cable_child_transforms.setter
+    def cable_child_transforms(self, arg1: Span) -> None:
+        ...
+    @property
+    def cable_count(self) -> int:
+        """
+        Number of Cosserat cable joints in one world.
+        """
+    @cable_count.setter
+    def cable_count(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
+        ...
+    @property
+    def cable_dampings(self) -> Span:
+        """
+        Stretch/shear/bend/twist damping.
+        """
+    @cable_dampings.setter
+    def cable_dampings(self, arg1: Span) -> None:
+        ...
+    @property
+    def cable_enabled(self) -> Span:
+        """
+        Optional per-joint enabled flags.
+        """
+    @cable_enabled.setter
+    def cable_enabled(self, arg1: Span) -> None:
+        ...
+    @property
+    def cable_parent_transforms(self) -> Span:
+        """
+        Parent joint frames.
+        """
+    @cable_parent_transforms.setter
+    def cable_parent_transforms(self, arg1: Span) -> None:
+        ...
+    @property
+    def cable_rest_bend_twist(self) -> Span:
+        """
+        Rest bend x/y and twist.
+        """
+    @cable_rest_bend_twist.setter
+    def cable_rest_bend_twist(self, arg1: Span) -> None:
+        ...
+    @property
+    def cable_stiffnesses(self) -> Span:
+        """
+        Stretch/shear/bend/twist stiffness.
+        """
+    @cable_stiffnesses.setter
+    def cable_stiffnesses(self, arg1: Span) -> None:
         ...
     @property
     def collision_edge_count(self) -> int:
@@ -1342,6 +1391,14 @@ class Model:
     def hinge_stiffnesses(self, arg1: Span) -> None:
         ...
     @property
+    def joint_armature(self) -> Span:
+        """
+        Device span containing reflected inertia per joint DOF.
+        """
+    @joint_armature.setter
+    def joint_armature(self, arg1: Span) -> None:
+        ...
+    @property
     def joint_body_point_line_count(self) -> int:
         """
         Number of joint-generated constraints at the end of the point-line arrays.
@@ -1356,6 +1413,14 @@ class Model:
         """
     @joint_body_spring_count.setter
     def joint_body_spring_count(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
+        ...
+    @property
+    def joint_body_spring_is_direction(self) -> Span:
+        """
+        Optional per-joint-spring flags selecting unit axes instead of attachment points.
+        """
+    @joint_body_spring_is_direction.setter
+    def joint_body_spring_is_direction(self, arg1: Span) -> None:
         ...
     @property
     def joint_constraint_mass_scale(self) -> float:
@@ -1454,36 +1519,52 @@ class Model:
     def joint_drive_types(self, arg1: Span) -> None:
         ...
     @property
-    def joint_limit_lower(self) -> Span:
-        """Optional per-DOF angular stop parameter."""
-    @joint_limit_lower.setter
-    def joint_limit_lower(self, arg1: Span) -> None:
-        ...
-    @property
-    def joint_limit_upper(self) -> Span:
-        """Optional per-DOF angular stop parameter."""
-    @joint_limit_upper.setter
-    def joint_limit_upper(self, arg1: Span) -> None:
-        ...
-    @property
-    def joint_limit_stiffnesses(self) -> Span:
-        """Optional per-DOF angular stop parameter."""
-    @joint_limit_stiffnesses.setter
-    def joint_limit_stiffnesses(self, arg1: Span) -> None:
-        ...
-    @property
-    def joint_limit_dampings(self) -> Span:
-        """Optional per-DOF angular stop parameter."""
-    @joint_limit_dampings.setter
-    def joint_limit_dampings(self, arg1: Span) -> None:
-        ...
-    @property
     def joint_effort_limits(self) -> Span:
         """
         Device span containing symmetric joint effort magnitude limits.
         """
     @joint_effort_limits.setter
     def joint_effort_limits(self, arg1: Span) -> None:
+        ...
+    @property
+    def joint_limit_dampings(self) -> Span:
+        """
+        Optional per-DOF angular stop parameter.
+        """
+    @joint_limit_dampings.setter
+    def joint_limit_dampings(self, arg1: Span) -> None:
+        ...
+    @property
+    def joint_limit_lower(self) -> Span:
+        """
+        Optional per-DOF angular stop parameter.
+        """
+    @joint_limit_lower.setter
+    def joint_limit_lower(self, arg1: Span) -> None:
+        ...
+    @property
+    def joint_limit_stiffnesses(self) -> Span:
+        """
+        Optional per-DOF angular stop parameter.
+        """
+    @joint_limit_stiffnesses.setter
+    def joint_limit_stiffnesses(self, arg1: Span) -> None:
+        ...
+    @property
+    def joint_limit_upper(self) -> Span:
+        """
+        Optional per-DOF angular stop parameter.
+        """
+    @joint_limit_upper.setter
+    def joint_limit_upper(self, arg1: Span) -> None:
+        ...
+    @property
+    def joint_passive_dampings(self) -> Span:
+        """
+        Device span containing passive damping values per joint DOF.
+        """
+    @joint_passive_dampings.setter
+    def joint_passive_dampings(self, arg1: Span) -> None:
         ...
     @property
     def joint_target_count(self) -> int:
@@ -1503,21 +1584,11 @@ class Model:
         ...
     @property
     def joint_target_modes(self) -> Span:
-        """Optional Newton target mode per DOF (0 through 4)."""
+        """
+        Device span containing Newton joint target modes.
+        """
     @joint_target_modes.setter
     def joint_target_modes(self, arg1: Span) -> None:
-        ...
-    @property
-    def joint_passive_dampings(self) -> Span:
-        """Optional passive viscous damping per DOF, independent of actuator limits."""
-    @joint_passive_dampings.setter
-    def joint_passive_dampings(self, arg1: Span) -> None:
-        ...
-    @property
-    def joint_armature(self) -> Span:
-        """Optional reflected inertia per scalar relative joint coordinate."""
-    @joint_armature.setter
-    def joint_armature(self, arg1: Span) -> None:
         ...
     @property
     def joint_target_stiffnesses(self) -> Span:
@@ -1882,9 +1953,9 @@ class Model:
 class NonlinearSolver:
     """
     Members:
-
+    
       NEWTON
-
+    
       PD_NEWTON
     """
     NEWTON: typing.ClassVar[NonlinearSolver]  # value = <NonlinearSolver.NEWTON: 0>
@@ -1926,32 +1997,38 @@ class NonlinearSolver:
         ...
 class Solver:
     """
-
-    Time-step solver for a Style3D Sim simulation model.
-
+    
+    Time-step solver for a Synreal simulation model.
+    
     Call initialize() once with a configured Model before calling step().
     """
     def __init__(self) -> None:
         """
         Create the default solver implementation.
         """
+    def copy_cable_penalties(self, output: Span, stream: typing.Any = None) -> None:
+        """
+        Copy cable penalties to a caller-owned Vec4f device buffer in flattened cable state order.
+        """
     def initialize(self, model: Model) -> None:
         """
         Initialize the solver for a model.
-
+        
         The model's device allocations must remain valid while the solver uses them.
         Call this method before the first call to step().
         """
     def reserve_rigid_contact_capacity(self, capacity: typing.SupportsInt | typing.SupportsIndex) -> None:
-        """Reserve contact state before CUDA graph capture."""
+        """
+        Reserve contact state before CUDA graph capture.
+        """
+    def reset_cable_penalty_state(self, stream: typing.Any = None, mask: Span = ...) -> None:
+        """
+        Restore selected cable penalties to their initial floors; an empty mask resets all cables.
+        """
     def reset_joint_drive_state(self, stream: typing.Any = None, mask: Span = ...) -> None:
         """
         Reset persistent joint-coordinate branches after an external state reset.
         """
-    def reset_cable_penalty_state(self, stream: typing.Any = None, mask: Span = ...) -> None:
-        """Restore cable penalty seeds; an optional int mask selects flattened cable state rows."""
-    def copy_cable_penalties(self, output: Span, stream: typing.Any = None) -> None:
-        """Copy four current penalties per flattened cable state row into a device Vec4f span."""
     @typing.overload
     def step(self, state_in: State, state_out: State, dt: typing.SupportsFloat | typing.SupportsIndex, stream: typing.Any = None) -> None:
         """
@@ -1966,16 +2043,16 @@ class Solver:
     def step(self, state_in: State, state_out: State, control: Control, contact: Contact, dt: typing.SupportsFloat | typing.SupportsIndex, stream: typing.Any = None) -> None:
         """
         Advance the simulation by one time step.
-
+        
         Parameters:
-            state_in: State containing the input particle data.
-            state_out: State whose referenced device memory receives the output data.
-            control: Non-owning views of Newton's generalized joint-control buffers.
-            contact: Non-owning views of the active Newton rigid-contact buffers.
-            dt: Time-step duration.
-            stream: CUDA Stream Protocol object, integer CUDA stream handle, or None for
-                the default stream. All asynchronous work is submitted to this stream.
-
+        	state_in: State containing the input particle data.
+        	state_out: State whose referenced device memory receives the output data.
+        	control: Non-owning views of Newton's generalized joint-control buffers.
+        	contact: Non-owning views of the active Newton rigid-contact buffers.
+        	dt: Time-step duration.
+        	stream: CUDA Stream Protocol object, integer CUDA stream handle, or None for
+        		the default stream. All asynchronous work is submitted to this stream.
+        
         initialize() must be called before this method. All referenced device
         allocations must remain valid until the solver work finishes.
         """
@@ -1989,9 +2066,9 @@ class Solver:
         ...
 class Span:
     """
-
+    
     A non-owning view of a contiguous CUDA device-memory range.
-
+    
     Span stores an opaque device address and an element count. It does not allocate,
     free, or dereference the referenced memory. Construction and field assignment
     reject a null address paired with a nonzero element count.
@@ -2026,9 +2103,9 @@ class Span:
         """
 class State:
     """
-
+    
     Particle positions and velocities used as solver input or output.
-
+    
     Both properties are non-owning views of mutable CUDA device memory. Their
     device allocations must remain valid until the associated solver work finishes.
     """
@@ -2070,7 +2147,7 @@ def is_logged_in() -> bool:
     """
 def login(name: str, password: str, force_signin: bool) -> bool:
     """
-    Authenticate the Style3D Sim client.
+    Authenticate the SynReal client.
     """
 def logout() -> None:
     """

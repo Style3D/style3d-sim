@@ -46,6 +46,48 @@ An older binary may expose fewer properties than the current source.
 AL primal iteration parameters control iterations with fixed multipliers rather than increasing every nonlinear iteration.
 Reuse a basic-shapes or joint example configuration, then compare settings individually.
 
+Prismatic and revolute motors use fully implicit integration. The solver evaluates position and
+velocity feedback at each nonlinear iterate and retains positive curvature at nonzero effort
+limits to prevent high-gain motors from oscillating between opposite limits. Position targets
+are clamped to the joint limits. Angular targets use the continuous joint angle. Actuator
+saturation leaves external `control.joint_f` and passive damping unchanged.
+Joint drive feedback reports the instantaneous effort at the start of the substep.
+
+Revolute joints and equivalent single-axis D6 joints use separate constraints for anchor
+coincidence and axis alignment. The anchor uses the effective point mass. For a unit axis
+`a` in each body's local frame, the mean transverse inertia about the center of mass is
+`I_perp = (trace(I) - aᵀ I a) / 2`. The alignment weight is `1 / sum(1 / I_perp)` over
+movable bodies, multiplied by `constraint_alpha / dt²`. This leaves twist free and keeps
+tilt stiffness independent of `joint_attachment_distance` and anchor offsets.
+
+For impact tests, measure both anchor separation and the angle between the world-space axes.
+The G1 example requires a gap below 1 mm and a tilt below 0.5° at all three waist joints on
+every frame. Its SynReal configuration uses `constraint_alpha = 2000`, four substeps per frame,
+seven nonlinear iterations per substep and up to 20 linear iterations per nonlinear iteration.
+Updating the joint multipliers after every nonlinear iteration helps the light waist links
+withstand the landing impulse.
+
+Prismatic joints place two parallel guides symmetrically about the sliding axis. Each guide
+extends half the marker spacing past each travel limit so that the leading markers reach
+the stops at the specified joint positions. This balances the impulse for a centered load.
+
+For a hinge attached directly to the world, the midpoint Cayley predictor rotates the
+center-of-mass velocity increment around the fixed axis when augmented Lagrangian
+joint constraints are active. This reduces artificial damping in sustained swings.
+Run `python examples/example_physical_pendulum.py --viewer null --test` to check the swing
+against a numerical reference over 50 seconds.
+
+On first contact, soft normal damping covers only the compressed part of the step.
+Self-contact repulsion includes normal support from nearby shapes and excludes sliding friction.
+Edge-face intersection recovery uses the contact-free stiffness and accounts for separation
+already achieved during the substep. Check peak penetration throughout a drop or grasp,
+since a cloth layer can return above the surface before the final frame.
+
+Measure driven chains with `python -m benchmarks.benchmark_joint_solver --worlds 1 128`.
+The benchmark reports median CUDA Graph substep time, anchor gap in meters and axis tilt
+in degrees. Both errors are measured at their peak over 20 warmup substeps and at the
+final step. State readback is outside the timed region.
+
 ## Stability Checklist
 
 1. Check units, masses, inertia, active flags, mesh quality, and initial penetration.

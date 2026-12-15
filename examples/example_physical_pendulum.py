@@ -233,6 +233,7 @@ class Example:
         )
         self.maximum_pivot_drift = 0.0
         self.maximum_length_ratio = 1.0
+        self.maximum_angle_error = 0.0
 
         self.viewer.set_model(self.model)
         self.viewer.set_camera(
@@ -352,14 +353,15 @@ class Example:
         direction = tip - pivot
         current_length = float(np.linalg.norm(direction))
         length_ratio = current_length / self.length
-        rotation_angle = math.acos(
-            float(np.clip(direction[0] / current_length, -1.0, 1.0))
-        )
+        rotation_angle = math.atan2(-direction[2], direction[0])
         pivot_drift = float(np.linalg.norm(pivot - self.pivot))
         joint_force = float(np.linalg.norm(diagnostics[2]))
         reference_angle = 0.5 * math.pi - self.reference_phi
         reference_force = self._reference_joint_force()
 
+        # A pendulum can lose most of its swing while the pivot and length stay exact.
+        angle_error = abs(math.remainder(rotation_angle - reference_angle, 2.0 * math.pi))
+        self.maximum_angle_error = max(self.maximum_angle_error, angle_error)
         self.maximum_pivot_drift = max(self.maximum_pivot_drift, pivot_drift)
         self.maximum_length_ratio = max(self.maximum_length_ratio, length_ratio)
         print(
@@ -384,6 +386,10 @@ class Example:
             raise ValueError("Physical-pendulum simulation produced a non-finite state")
         if self.maximum_pivot_drift >= 0.02 * self.length:
             raise ValueError("Physical-pendulum pivot drift exceeded 2% of rod length")
+        # Energy conservation gives the peak speed at the bottom of a horizontal release.
+        peak_speed = math.sqrt(2.0 * self.reference_frequency_squared)
+        if self.maximum_angle_error > 2.0 * self.frame_dt * peak_speed:
+            raise ValueError(f"Physical-pendulum angular error reached {self.maximum_angle_error:.6f} rad")
         if self.maximum_length_ratio >= 1.10:
             raise ValueError(
                 "Physical-pendulum rod stretched beyond 1.10 times its length"

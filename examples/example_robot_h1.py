@@ -85,6 +85,7 @@ class Example:
             self.solver.config.nonlinear_solver = s3d.NonlinearSolver.PD_NEWTON
             self.solver.config.inertia_mode = s3d.InertiaMode.MIDPOINT_CAYLEY
             self.solver.config.joint_constraint_primal_iterations = 5
+            self.solver.config.affine_body_block_preconditioner = True
             self.solver.config.nonlinear_iterations = 20
             self.solver.config.linear_iterations = 10
 
@@ -163,7 +164,8 @@ class Example:
         parser = newton.examples.create_parser()
         newton.examples.add_world_count_arg(parser)
         newton.examples.add_mujoco_contacts_arg(parser)
-        parser.set_defaults(world_count=16)
+        # The passive robot is still settling from its fall at frame 100.
+        parser.set_defaults(world_count=16, num_frames=200)
         parser.add_argument(
             "--solver",
             type=str,

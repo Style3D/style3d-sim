@@ -41,6 +41,8 @@ def evaluate_joint_drive_effort(
     stiffness: wp.array(dtype=wp.float32),
     damping: wp.array(dtype=wp.float32),
     target_modes: wp.array(dtype=wp.int32),
+    lower: wp.array(dtype=wp.float32),
+    upper: wp.array(dtype=wp.float32),
     effort_limits: wp.array(dtype=wp.float32),
     feedforward: wp.array(dtype=wp.float32),
     target_q: wp.array(dtype=wp.float32),
@@ -56,12 +58,12 @@ def evaluate_joint_drive_effort(
     child_pose = body_q[child]
     child_twist = body_qd[child]
     child_origin = wp.transform_point(child_pose, child_origins[drive])
-    child_reference = wp.transform_point(child_pose, child_references[drive])
+    child_arm = wp.transform_vector(child_pose, child_references[drive] - child_origins[drive])
     child_velocity = _point_velocity(child_pose, child_twist, body_com[child], child_origin)
 
     parent_origin = parent_origins[drive]
-    parent_axis_point = parent_axis_points[drive]
-    parent_reference = parent_references[drive]
+    axis_vector = parent_axis_points[drive] - parent_origin
+    parent_arm = parent_references[drive] - parent_origin
     parent_velocity = wp.vec3(0.0)
     parent_omega = wp.vec3(0.0)
     if bodies[0] >= 0:
@@ -69,12 +71,11 @@ def evaluate_joint_drive_effort(
         parent_pose = body_q[parent]
         parent_twist = body_qd[parent]
         parent_origin = wp.transform_point(parent_pose, parent_origin)
-        parent_axis_point = wp.transform_point(parent_pose, parent_axis_point)
-        parent_reference = wp.transform_point(parent_pose, parent_reference)
+        axis_vector = wp.transform_vector(parent_pose, axis_vector)
+        parent_arm = wp.transform_vector(parent_pose, parent_arm)
         parent_velocity = _point_velocity(parent_pose, parent_twist, body_com[parent], parent_origin)
         parent_omega = wp.spatial_bottom(parent_twist)
 
-    axis_vector = parent_axis_point - parent_origin
     axis_length = wp.length(axis_vector)
     if axis_length <= 1.0e-8:
         return
@@ -84,8 +85,7 @@ def evaluate_joint_drive_effort(
     qd = wp.dot(child_velocity - parent_velocity, axis) + wp.dot(displacement, wp.cross(parent_omega, axis))
     dof = dof_indices[drive]
     if drive_types[drive] == 1:
-        parent_arm = parent_reference - parent_origin
-        child_arm = child_reference - child_origin
+        # Keep the moment arms independent of the world's translation, as in the native tangent.
         parent_arm = parent_arm - wp.dot(parent_arm, axis) * axis
         child_arm = child_arm - wp.dot(child_arm, axis) * axis
         if wp.length(parent_arm) <= 1.0e-8 or wp.length(child_arm) <= 1.0e-8:
@@ -123,7 +123,8 @@ def evaluate_joint_drive_effort(
     mode = target_modes[dof]
     actuator = wp.float32(0.0)
     if mode == 1 or mode == 3:
-        actuator = stiffness[dof] * (target_q[target_indices[drive]] - q)
+        target = wp.clamp(target_q[target_indices[drive]], lower[dof], upper[dof])
+        actuator = stiffness[dof] * (target - q)
     if mode == 1:
         actuator -= damping[dof] * qd
     elif mode == 2 or mode == 3:

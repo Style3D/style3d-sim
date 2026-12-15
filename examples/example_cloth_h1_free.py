@@ -94,7 +94,9 @@ class Example:
 
         # Seed affine proxies from the authored pose, then allocate states after SynReal appends the proxies.
         newton.eval_fk(self.model, self.model.joint_q, self.model.joint_qd, self.model)
-        self.solver = s3d.NewtonSolver(self.model)
+        # The lightest phalanges have principal inertias below 1e-7 kg m^2 while the
+        # imported rotors have 0.1 kg m^2. Regularize the driven frames for the coupled solve.
+        self.solver = s3d.NewtonSolver(self.model, joint_drive_armature=1.0e-5)
         self.solver.config.affine_body_rigidity_model = s3d.AffineBodyRigidityModel.SO3_AUGMENTED_LAGRANGIAN
         self.solver.config.joint_constraint_mode = s3d.JointConstraintMode.AUGMENTED_LAGRANGIAN
         self.solver.config.inertia_mode = s3d.InertiaMode.MIDPOINT_CAYLEY
@@ -155,20 +157,33 @@ class Example:
         if self.graph is not None:
             wp.capture_launch(self.graph)
         else:
-            # Eight substeps restore the state-buffer order after capture and each replay.
+            # An even substep count restores the state-buffer order on each replay.
             with wp.ScopedCapture(device=self.model.device) as capture:
                 self.simulate()
             self.graph = capture.graph
         self.sim_time += self.frame_dt
 
-    def test_final(self):
-        cloth = self.state.particle_q.numpy()[:self.cloth_particle_count]
-        for values in (cloth, self.state.particle_qd.numpy(), self.state.body_q.numpy(), self.state.body_qd.numpy()):
+    def test_post_step(self):
+        particles = self.state.particle_q.numpy()
+        body_qd = self.state.body_qd.numpy()
+        for values in (particles, self.state.particle_qd.numpy(), self.state.body_q.numpy(), body_qd):
             if not np.isfinite(values).all():
                 raise AssertionError("H1 or jacket state contains nonfinite values")
-        # A free robot may fall over, so the jacket is checked against the floor rather than a standing-pose box.
-        if cloth[:, 2].min() < -0.03:
-            raise AssertionError(f"Jacket penetrated the ground: minimum z={cloth[:, 2].min():.6f}")
+        # A finite Cayley inverse can still represent a near-half-turn in one substep.
+        angular_step = np.linalg.norm(body_qd[:, 3:], axis=1).max() * self.sim_dt
+        if angular_step > 1.0:
+            raise AssertionError(f"Unstable H1 angular step: {angular_step:.6f} rad")
+        frames = particles[self.solver._affine_body_indices.numpy()[:, 1:]]
+        error = np.linalg.norm(frames @ frames.transpose(0, 2, 1) - np.eye(3), axis=(1, 2)).max()
+        if error > 0.01:
+            raise AssertionError(f"H1 frame lost orthogonality: {error:.6f}")
+        # The jacket may separate from the floor again before the final frame.
+        min_z = particles[: self.cloth_particle_count, 2].min()
+        if min_z < -0.03:
+            raise AssertionError(f"Jacket penetrated the ground at t={self.sim_time:.4f}s: minimum z={min_z:.6f}")
+
+    def test_final(self):
+        self.test_post_step()
 
     def render(self):
         self.viewer.begin_frame(self.sim_time)

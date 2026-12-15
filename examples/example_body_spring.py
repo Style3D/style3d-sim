@@ -22,6 +22,7 @@ import style3d_sim as s3d
 
 _BODY_COUNT = 10
 _BOX_HALF_LENGTH = 0.5
+_GRAVITY = -0.98
 
 
 @wp.kernel
@@ -51,7 +52,7 @@ class Example:
 
         builder = s3d.ModelBuilder(
             up_axis=newton.Axis.Z,
-            gravity=-0.98,
+            gravity=_GRAVITY,
             affine_body_particle_radius=0.04,
         )
         shape_cfg = builder.default_shape_cfg.copy()
@@ -132,9 +133,11 @@ class Example:
             raise ValueError(
                 f"A zero-rest-length body spring allowed neighboring box endpoints to separate by {maximum_joint_gap:.6f} m"
             )
-        maximum_speed = float(np.linalg.norm(velocities[self.bodies], axis=1).max())
-        if maximum_speed >= 1.0e-2:
-            raise ValueError(f"Body spring chain developed a spurious speed of {maximum_speed:.6f} m/s")
+        # The whole chain is in free fall. Internal springs should add neither relative motion nor spin.
+        expected = np.array([0.0, 0.0, _GRAVITY * self.sim_time, 0.0, 0.0, 0.0])
+        speed_error = float(np.linalg.norm(velocities[self.bodies] - expected, axis=1).max())
+        if speed_error >= 1.0e-2:
+            raise ValueError(f"Body spring chain deviated from free fall by {speed_error:.6f} m/s")
 
     def update_spring_lines(self):
         wp.launch(

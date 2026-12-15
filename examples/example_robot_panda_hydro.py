@@ -8,7 +8,7 @@
 # Franka Panda arm with SDF hydroelastic contacts and inverse kinematics.
 # Supports different scene configurations: pen or cube.
 #
-# Command: python -m newton.examples panda_hydro --scene pen --world-count 1
+# Command: python examples/example_robot_panda_hydro.py --scene pen --world-count 1
 #
 ###########################################################################
 
@@ -61,9 +61,7 @@ class Example:
         self.fps = 60
         self.frame_dt = 1.0 / self.fps
         self.sim_time = 0.0
-        # The affine joint-drive constraints used by Synreal need a smaller
-        # time step for this stiff, high-DOF manipulation setup.
-        self.sim_substeps = 32 if args.solver == "synreal" else 10
+        self.sim_substeps = 12 if args.solver == "synreal" else 10
         self.collide_substeps = 2  # run collision detection every X simulation steps
         self.sim_dt = self.frame_dt / self.sim_substeps
         self.world_count = args.world_count
@@ -101,10 +99,7 @@ class Example:
             xform=wp.transform((-0.5, -0.5, 0.05), wp.quat_identity()),
             enable_self_collisions=False,
             parse_visuals_as_colliders=True,
-            # Synreal represents rigid bodies with affine proxies. Collapse the
-            # URDF's massless frame links instead of creating singular proxies
-            # and another chain of stiff fixed-joint constraints for them.
-            collapse_fixed_joints=self.solver_type == "synreal",
+            collapse_fixed_joints=False,
         )
 
         def find_body(name):
@@ -113,6 +108,14 @@ class Example:
                 for i, lbl in enumerate(builder.body_label)
                 if lbl.endswith(f"/{name}")
             )
+
+        self.hand_offset = wp.transform_identity()
+        if self.solver_type == "synreal":
+            # The waypoints describe the hand, including its offset and rotation relative
+            # to link 7. Preserve this frame when removing the URDF's massless fixed links.
+            hand_label = builder.body_label[find_body("fr3_hand")]
+            merged = builder.collapse_fixed_joints()["merged_body_data"]
+            self.hand_offset = merged[hand_label]["relative_xform"]
 
         # Set SDF collisions on panda hand and fingers for hydroelastic contact
         hand_body_name = "fr3_link7" if self.solver_type == "synreal" else "fr3_hand"
@@ -165,8 +168,9 @@ class Example:
             2.3922248e00,
             7.8549200e-01,
         ]
-        builder.joint_q[:9] = [*init_q, 0.05, 0.05]
-        builder.joint_target_q[:9] = [*init_q, 1.0, 1.0]
+        self.finger_open = min(builder.joint_limit_upper[7:9])
+        builder.joint_q[:9] = [*init_q, self.finger_open, self.finger_open]
+        builder.joint_target_q[:9] = builder.joint_q[:9]
 
         builder.joint_target_ke[:9] = [650.0] * 9
         builder.joint_target_kd[:9] = [100.0] * 9
@@ -241,6 +245,7 @@ class Example:
         if self.scene == SceneType.PEN:
             radius = 0.005
             length = 0.14
+            self.half_length = length / 2
             self.object_pos = [0.0, -0.5, 2 * box_size + radius + 0.001]
             object_xform = wp.transform(
                 wp.vec3(self.object_pos),
@@ -252,14 +257,17 @@ class Example:
             builder.add_shape_capsule(
                 body=self.object_body_local,
                 radius=radius,
-                half_height=length / 2,
+                half_height=self.half_length,
                 cfg=shape_cfg_primitives,
             )
             self.grasping_offset = [-0.03, 0.0, 0.13]
-            self.place_offset = 0.01
+            # The pen still leans toward +X as it swings down. Aim its lower
+            # tip at the opening before closing the fingers again.
+            self.place_offset = -0.013 if self.solver_type == "synreal" else 0.01
 
         elif self.scene == SceneType.CUBE:
             size = 0.04
+            self.half_length = size / 2
             self.object_pos = [0.0, -0.5, 2 * box_size + 0.5 * size]
             object_xform = wp.transform(wp.vec3(self.object_pos), wp.quat_identity())
             self.object_body_local = builder.add_body(
@@ -273,7 +281,8 @@ class Example:
                 cfg=shape_cfg_primitives,
             )
             self.grasping_offset = [0.03, 0.0, 0.14]
-            self.place_offset = 0.0
+            # Allow for the loaded wrist's deflection and the off-center grasp.
+            self.place_offset = 0.022 if self.solver_type == "synreal" else 0.0
 
         if self.put_in_cup:
             self.cup_pos = [0.13, -0.5, box_size + 0.1]
@@ -304,8 +313,9 @@ class Example:
                 wp.vec3(self.cup_pos),
                 wp.quat_identity(),
             )
-            cup_body = builder.add_body(label="cup", xform=cup_xform)
-            builder.add_shape_mesh(body=cup_body, mesh=cup_mesh, cfg=shape_cfg_meshes)
+            self.rim_height = float(cup_mesh.vertices.reshape(-1, 3)[:, 2].max())
+            self.cup_body_local = builder.add_body(label="cup", xform=cup_xform)
+            builder.add_shape_mesh(body=self.cup_body_local, mesh=cup_mesh, cfg=shape_cfg_meshes)
 
         # build model for IK
         self.model_single = copy.deepcopy(builder).finalize()
@@ -338,6 +348,10 @@ class Example:
             )
         else:
             self.solver = s3d.NewtonSolver(self.model)
+            # Limit finger deflection under load while allowing the grip to relax during placement.
+            self.solver.config.constraint_alpha = 200.0
+            self.solver.config.nonlinear_iterations = 6
+            self.solver.config.linear_iterations = 30
 
         # num_hydroelastic = (self.model.shape_flags.numpy() & newton.ShapeFlags.HYDROELASTIC).astype(bool).sum()
         # print(f"Number of hydroelastic shapes: {num_hydroelastic} / {self.model.shape_count}")
@@ -433,7 +447,9 @@ class Example:
             self.waypoints[self.current_waypoint][2] * (1 - t)
             + self.waypoints[next_waypoint][2] * t
         )
-        gripper_value = 0.06 * (1 - t_gripper)
+        # The waypoints encode closure over 60 mm of travel. Saturate the open
+        # command at the URDF stop without shrinking the partial release.
+        gripper_value = min(self.finger_open, max(0.0, 0.06 * (1 - t_gripper)))
         wp.launch(
             broadcast_ik_solution_kernel,
             dim=self.world_count,
@@ -480,15 +496,16 @@ class Example:
 
         self.sim_time += self.frame_dt
 
-        # Track maximum object height for testing (only in test mode)
-        if self.test_mode:
-            body_q = self.state_0.body_q.numpy()
-            for world_idx in range(self.world_count):
-                object_body_idx = (
-                    world_idx * self.bodies_per_world + self.object_body_local
+    def test_post_step(self):
+        body_q = self.state_0.body_q.numpy().reshape(self.world_count, self.bodies_per_world, 7)
+        for world, pose in enumerate(body_q[:, self.object_body_local]):
+            self.object_max_z[world] = max(self.object_max_z[world], float(pose[2]))
+            if self.scene == SceneType.PEN and self.first_lift_start <= self.sim_time < self.first_release_start:
+                # The capsule's local Z axis should stay horizontal until the grip loosens.
+                axis_z = 1.0 - 2.0 * (pose[3] ** 2 + pose[4] ** 2)
+                assert abs(axis_z) < np.sin(np.deg2rad(20.0)), (
+                    f"World {world}: Pen slipped during transport at t={self.sim_time:.3f}, axis_z={axis_z:.3f}"
                 )
-                z_pos = float(body_q[object_body_idx][2])
-                self.object_max_z[world_idx] = max(self.object_max_z[world_idx], z_pos)
 
     def render(self):
         self.viewer.begin_frame(self.sim_time)
@@ -530,35 +547,38 @@ class Example:
                 f"max lift={max_lift:.3f} (expected > {min_lift_height})"
             )
 
-        # In-cup placement check disabled — see newton-physics/newton#1337.
-        # Hydroelastic contact ordering on GPU still occasionally lets the pen
-        # slip out of the gripper during transport, producing both small drifts
-        # and complete misses. Lift-height check above remains as a coarse
-        # pickup verification.
-        # # Verify that the object ended up in the cup
-        # if self.put_in_cup:
-        #     body_q = self.state_0.body_q.numpy()
-        #     cup_x, cup_y, cup_z = self.cup_pos
-        #     tolerance_xy = 0.05
-        #     min_z = cup_z - 0.05
-        #
-        #     for world_idx in range(self.world_count):
-        #         object_body_idx = world_idx * self.bodies_per_world + self.object_body_local
-        #         x, y, z = body_q[object_body_idx][:3]
-        #         assert abs(x - cup_x) < tolerance_xy and abs(y - cup_y) < tolerance_xy and z > min_z, (
-        #             f"World {world_idx}: Object is not in the cup. "
-        #             f"Object pos=({x:.3f}, {y:.3f}, {z:.3f}), "
-        #             f"cup pos=({cup_x:.3f}, {cup_y:.3f}, {cup_z:.3f})"
-        #         )
+        if not self.put_in_cup:
+            return
+        body_q = self.state_0.body_q.numpy().reshape(self.world_count, self.bodies_per_world, 7)
+        for world, poses in enumerate(body_q):
+            cup = wp.transform(*poses[self.cup_body_local])
+            obj = wp.transform(*poses[self.object_body_local])
+            up = wp.vec3(0.0, 0.0, 1.0)
+            assert wp.transform_vector(cup, up)[2] > 0.95, f"World {world}: Cup tipped over"
+            local = wp.transform_inverse(cup) * obj
+            center = wp.transform_get_translation(local)
+            offset = np.hypot(center[0], center[1])
+            assert offset < 0.02, f"World {world}: Object missed cup by {offset:.4f} m"
+            if self.scene == SceneType.PEN:
+                # A pen lying across the rim can also have a perfectly centered midpoint.
+                axis = wp.transform_vector(local, up)
+                tip = center - self.half_length * axis if axis[2] > 0.0 else center + self.half_length * axis
+                assert -self.rim_height < tip[2] < 0.0 and np.hypot(tip[0], tip[1]) < 0.02, (
+                    f"World {world}: Pen tip outside cup, local tip={tip}"
+                )
+            else:
+                # The cube's face diagonal exceeds the opening, so it rests on the rim.
+                gap = center[2] - self.half_length - self.rim_height
+                assert abs(gap) < 0.005, f"World {world}: Cube not resting on cup, gap={gap:.4f} m"
 
     def setup_ik(self):
         body_q_np = self.state.body_q.numpy()
-        self.ee_tf = wp.transform(*body_q_np[self.ee_index])
+        self.ee_tf = wp.transform(*body_q_np[self.ee_index]) * self.hand_offset
 
         # Position objective (single IK problem)
         self.pos_obj = ik.IKObjectivePosition(
             link_index=self.ee_index,
-            link_offset=wp.vec3(0.0, 0.0, 0.0),
+            link_offset=wp.transform_get_translation(self.hand_offset),
             target_positions=wp.array(
                 [wp.transform_get_translation(self.ee_tf)], dtype=wp.vec3
             ),
@@ -567,7 +587,7 @@ class Example:
         # Rotation objective (single IK problem)
         self.rot_obj = ik.IKObjectiveRotation(
             link_index=self.ee_index,
-            link_offset_rotation=wp.quat_identity(),
+            link_offset_rotation=wp.transform_get_rotation(self.hand_offset),
             target_rotations=wp.array(
                 [quat_to_vec4(wp.transform_get_rotation(self.ee_tf))], dtype=wp.vec4
             ),
@@ -606,6 +626,8 @@ class Example:
             [grasping_pos, 1.0, grasp_pos, rot_hand],
             [resting_pos, 1.0, grasp_pos, rot_hand],
         ]
+        self.first_lift_start = sum(wp_data[1] for wp_data in self.waypoints[:2])
+        self.first_release_start = sum(wp_data[1] for wp_data in self.waypoints)
 
         if self.put_in_cup:
             loose_pos = 0.69

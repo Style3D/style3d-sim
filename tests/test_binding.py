@@ -93,6 +93,7 @@ def test_model_fields_round_trip_raw_spans_without_reading_memory() -> None:
         "body_spring_points1",
         "body_spring_stiffnesses",
         "body_spring_rest_lengths",
+        "joint_body_spring_is_direction",
         "body_distance_constraint_indices",
         "body_distance_constraint_points0",
         "body_distance_constraint_points1",

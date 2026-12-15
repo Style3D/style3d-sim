@@ -119,16 +119,11 @@ def _build_joint_target_q_kernel(
     joint_pos_initial: wp.array[float],
     reorder: wp.array[int],
     action_scale: float,
-    num_prefix_zeros: int,
+    target_start: int,
     out: wp.array[float],
 ):
-    i = wp.tid()
-    if i < num_prefix_zeros:
-        out[i] = 0.0
-    else:
-        j = i - num_prefix_zeros
-        idx = reorder[j]
-        out[i] = joint_pos_initial[j] + action_scale * act[0, idx]
+    j = wp.tid()
+    out[target_start + j] = joint_pos_initial[j] + action_scale * act[0, reorder[j]]
 
 
 def load_policy_and_setup_arrays(example: Any, policy_path: str, num_dofs: int, joint_pos_slice: slice):
@@ -360,7 +355,6 @@ class Example:
         if self.device.is_cpu or self.device.is_mempool_enabled:
             print("[INFO] Using graph capture")
             self.use_graph = True
-            self.control.joint_target_q = wp.zeros(self.config["num_dofs"] + 6, dtype=wp.float32, device=self.device)
             with wp.ScopedCapture() as capture:
                 self.simulate()
             self.graph = capture.graph
@@ -445,13 +439,14 @@ class Example:
 
         wp.launch(
             _build_joint_target_q_kernel,
-            dim=6 + self._num_dofs,
+            dim=self._num_dofs,
             inputs=[
                 act_wp,
                 self._joint_pos_initial_wp,
                 self._mjc_to_physx_wp,
                 float(self.config["action_scale"]),
-                6,
+                # Newton stores the floating base in either six DOFs or seven coordinates.
+                len(self.control.joint_target_q) - self._num_dofs,
                 self.control.joint_target_q,
             ],
             device=self.device,

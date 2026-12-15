@@ -56,12 +56,16 @@ class Example:
         cartpole.joint_q[-3:] = [0.0, 0.3, 0.0]
 
         builder = newton.ModelBuilder()
-        builder.replicate(cartpole, self.world_count, spacing=(1.0, 2.0, 0.0))
+        # Keep independent worlds in the same local frame. Large world offsets
+        # lose precision when the solver differences positions to recover velocity.
+        builder.replicate(cartpole, self.world_count)
         self.model = builder.finalize()
 
         if self.solver_type == "mujoco":
             self.solver = newton.solvers.SolverMuJoCo(self.model)
         else:
+            # Seed the affine proxies with the initial joint angle before graph capture.
+            newton.eval_fk(self.model, self.model.joint_q, self.model.joint_qd, self.model)
             self.solver = s3d.NewtonSolver(self.model)
 
         self.state_0 = self.model.state()
@@ -74,7 +78,7 @@ class Example:
         )
 
         self.viewer.set_model(self.model)
-        self.viewer.set_world_offsets((0.0, 0.0, 0.0))
+        self.viewer.set_world_offsets((1.0, 2.0, 0.0))
         self.viewer.set_camera(
             pos=wp.vec3(7.3, -14.0, 2.3),
             pitch=-5.0,

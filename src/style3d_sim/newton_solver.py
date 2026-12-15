@@ -12,9 +12,10 @@ import os
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
-from ._core import Config, Contact, Control, Model, Solver, Span, State, is_logged_in, login
+from ._core import Config, Contact, Control, JointConstraintMode, Model, Solver, Span, State, is_logged_in, login
 from .joint_drive_effort import evaluate_joint_drive_effort
 from .rigid_body_dynamics import (
+    MIDPOINT_CAYLEY,
     NONE,
     VBD_SEMI_IMPLICIT,
     integrate_rigid_body,
@@ -127,6 +128,9 @@ def _predict_affine_body_inertia(
     body_mass: wp.array(dtype=wp.float32),
     affine_body_inertia: wp.array(dtype=wp.mat33),
     fixed_affine_body_flags: wp.array(dtype=wp.int32),
+    hinge_axes: wp.array(dtype=wp.vec3),
+    body_world: wp.array(dtype=wp.int32),
+    gravity: wp.array(dtype=wp.vec3),
     inertia_mode: int,
     dt: float,
     predicted_body_q: wp.array(dtype=wp.transform),
@@ -146,6 +150,19 @@ def _predict_affine_body_inertia(
     mass = body_mass[body]
     linear_velocity = wp.spatial_top(velocity) + dt * wp.spatial_top(wrench) / mass
     angular_velocity = wp.spatial_bottom(velocity)
+    if hinge_axes:
+        axis = hinge_axes[affine_body]
+        spin = wp.dot(axis, angular_velocity)
+        if spin != 0.0:
+            # The COM velocity returned by the position solve follows the previous chord.
+            # Transport it and the force kick to the next chord around a stationary pivot.
+            # The native prediction adds gravity once, after this kernel.
+            world = body_world[body]
+            if world < 0:
+                world = gravity.shape[0] - 1
+            kick = dt * gravity[world]
+            turn = wp.normalize(wp.quat(0.5 * dt * spin * axis, 1.0))
+            linear_velocity = wp.quat_rotate(turn, linear_velocity + kick) - kick
     body_angular_velocity = wp.quat_rotate_inv(rotation, angular_velocity)
     inertia = affine_body_inertia[affine_body]
     inverse_inertia = wp.inverse(inertia)
@@ -403,6 +420,7 @@ def _sync_fixed_affine_body_state(
     rotation_locked_affine_body_flags: wp.array(dtype=wp.int32),
     body_com: wp.array(dtype=wp.vec3),
     body_q: wp.array(dtype=wp.transform),
+    body_qd: wp.array(dtype=wp.spatial_vector),
     dt: float,
     particle_q: wp.array(dtype=wp.vec3),
     particle_qd: wp.array(dtype=wp.vec3),
@@ -419,6 +437,11 @@ def _sync_fixed_affine_body_state(
     axis_x = wp.quat_rotate(rotation, wp.vec3(1.0, 0.0, 0.0))
     axis_y = wp.quat_rotate(rotation, wp.vec3(0.0, 1.0, 0.0))
     axis_z = wp.quat_rotate(rotation, wp.vec3(0.0, 0.0, 1.0))
+    linear_velocity = wp.spatial_top(body_qd[body])
+    angular_velocity = wp.spatial_bottom(body_qd[body])
+    has_prescribed_velocity = fixed and (
+        wp.dot(linear_velocity, linear_velocity) > 0.0 or wp.dot(angular_velocity, angular_velocity) > 0.0
+    )
     for corner in range(4):
         if corner == 0 and not fixed:
             continue
@@ -430,9 +453,13 @@ def _sync_fixed_affine_body_state(
             current = axis_y
         elif corner == 3:
             current = axis_z
-        # Contact friction needs the prescribed surface displacement even though
-        # inactive proxies must retain their newly authored positions in the solve.
-        particle_qd[particle] = (current - particle_q[particle]) / dt
+        # A conveyor can have a nonzero surface twist at a fixed pose. Prefer its
+        # authored twist, retaining displacement-based motion for pose-only callers.
+        # Inactive proxies retain the authored pose during the native solve.
+        velocity = (current - particle_q[particle]) / dt
+        if has_prescribed_velocity:
+            velocity = linear_velocity if corner == 0 else wp.cross(angular_velocity, current)
+        particle_qd[particle] = velocity
         particle_q[particle] = current
 
 
@@ -635,7 +662,7 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
     cloth, dynamic affine bodies, and rigid and soft contacts from Newton's
     collision pipeline.
     Newton ball, revolute, prismatic, fixed, free, and equivalent D6 joints are
-    assembled from affine-body point-point and point-line constraints. Cable
+    assembled from affine-body point, direction and point-line constraints. Cable
     joints retain their stretch, shear, discrete bend/twist, and Dahl materials
     in both the Newton and projective-dynamics frameworks.
     Joint controls and Newton collision-pipeline contacts are passed to the
@@ -665,8 +692,8 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
             model: Particle, tetrahedral soft-body, or Style3D cloth
                 ``newton.Model`` on a CUDA device.
             joint_damping: Normal damping used for generated point-line constraints.
-            joint_attachment_distance: Separation between attachment points that
-                constrain joint orientation.
+            joint_attachment_distance: Marker spacing for welds, sliders and drive references.
+                Revolute axis alignment uses unit directions independent of this distance.
             joint_line_half_length: Half-length of generated slider guide segments.
             joint_drive_armature: Isotropic rotational inertia added to bodies
                 connected to active joint drives. This optional legacy
@@ -812,6 +839,7 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
             model, "synreal_body_point_line_dampings", None
         )
         self._joint_body_spring_count = 0
+        self._joint_body_spring_is_direction: Any | None = None
         self._joint_body_point_line_count = 0
         self._joint_constraint_mass_scale = 1.0
         self._joint_drive_types: Any | None = None
@@ -823,6 +851,7 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
         self._joint_drive_child_reference_points: Any | None = None
         self._joint_drive_dof_indices: Any | None = None
         self._joint_drive_target_indices: Any | None = None
+        self._world_hinge_axes: Any | None = None
         self._fixed_affine_body_ids = self._find_fixed_affine_bodies()
         fixed_affine_body_set = set(self._fixed_affine_body_ids)
         affine_body_count = (
@@ -1112,6 +1141,10 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
             return
 
         body_springs_per_world = local_counts["body_spring_count"]
+        if self._joint_body_spring_is_direction is not None and not has_repeated_blocks(
+            self._joint_body_spring_is_direction, local_counts["joint_body_spring_count"]
+        ):
+            return
         if body_springs_per_world:
             if not has_repeated_index_blocks(
                 self._body_spring_indices,
@@ -1224,27 +1257,28 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
             ):
                 return
 
-        # Newton appends global shapes (the H1 ground plane is one) after all
-        # replicated shapes. Keep that suffix once beside the first world's shapes.
+        # Both world-local fixtures and the global ground have body -1. Only the
+        # global suffix is shared without a world id in the native contact map.
         shape_bodies = np.asarray(self.model.shape_body.numpy(), dtype=np.int32)
-        global_shape_count = 0
-        for body in shape_bodies[::-1]:
-            if int(body) != -1:
-                break
-            global_shape_count += 1
+        shape_worlds = np.asarray(self.model.shape_world.numpy(), dtype=np.int32)
+        global_shape_count = int(np.count_nonzero(shape_worlds == -1))
         replicated_shape_total = len(shape_bodies) - global_shape_count
         if replicated_shape_total % world_count:
             return
         shapes_per_world = replicated_shape_total // world_count
-        if np.any(shape_bodies[:replicated_shape_total] < 0):
+        if not np.array_equal(shape_worlds[:replicated_shape_total], np.repeat(np.arange(world_count), shapes_per_world)):
+            return
+        if np.any(shape_bodies[replicated_shape_total:] != -1):
             return
         newton_bodies_per_world = int(self.model.body_count) // world_count
         first_shape_bodies = shape_bodies[:shapes_per_world]
+        if np.any(first_shape_bodies < -1) or np.any(first_shape_bodies >= newton_bodies_per_world):
+            return
         for world in range(world_count):
             start = world * shapes_per_world
             if not np.array_equal(
                 shape_bodies[start : start + shapes_per_world],
-                first_shape_bodies + world * newton_bodies_per_world,
+                np.where(first_shape_bodies < 0, -1, first_shape_bodies + world * newton_bodies_per_world),
             ):
                 return
         for name in (
@@ -1471,7 +1505,7 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
                 self._joint_drive_parent_axis_points, self._joint_drive_parent_reference_points,
                 self._joint_drive_child_reference_points, self._joint_drive_dof_indices,
                 self._joint_drive_target_indices, self.model.joint_target_ke, self.model.joint_target_kd,
-                self.model.joint_target_mode,
+                self.model.joint_target_mode, self.model.joint_limit_lower, self.model.joint_limit_upper,
                 self.model.joint_effort_limit, control.joint_f, control.joint_target_q, control.joint_target_qd,
                 int(previous_state is not None),
                 int(_advance_angle_state),
@@ -2218,7 +2252,7 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
         line_half_length: float,
         drive_armature: float,
     ) -> None:
-        """Translate supported Newton joints into affine point constraints."""
+        """Translate Newton joints into affine point, direction and guide constraints."""
         if not getattr(self.model, "joint_count", 0):
             return
 
@@ -2232,13 +2266,11 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
         spring_indices: list[tuple[int, int]] = []
         spring_points0: list[Any] = []
         spring_points1: list[Any] = []
-        spring_stiffnesses: list[float] = []
-        spring_rest_lengths: list[float] = []
+        hinge_rows: list[int] = []
         line_indices: list[tuple[int, int]] = []
         line_points: list[Any] = []
         line_endpoints0: list[Any] = []
         line_endpoints1: list[Any] = []
-        line_stiffnesses: list[float] = []
         line_dampings: list[float] = []
         drive_types: list[int] = []
         drive_body_indices: list[tuple[int, int]] = []
@@ -2249,6 +2281,7 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
         drive_child_reference_points: list[Any] = []
         drive_dof_indices: list[int] = []
         drive_target_indices: list[int] = []
+        world_hinges: dict[int, Any] = {}
 
         joint_types = self.model.joint_type.numpy()
         joint_parents = self.model.joint_parent.numpy()
@@ -2348,7 +2381,7 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
             else:
                 raise NotImplementedError(
                     f"Joint {joint} type {joint_type} cannot be represented exactly "
-                    "by point-point and point-line constraints."
+                    "by point, direction and point-line constraints."
                 )
 
             drive_specs: list[tuple[int, Any, int, int]] = []
@@ -2392,40 +2425,29 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
             if construction == "fixed" and child_affine in self._fixed_affine_body_ids:
                 continue
 
-            if construction == "ball":
+            if construction == "hinge":
+                # Transform the axis as a vector. The anchor row alone should respond to translation.
+                parent_frame, child_frame = joint_parent_frames[joint], joint_child_frames[joint]
+                parent_axis = normalized_axis(wp.quat_rotate(wp.quat(*parent_frame[3:]), wp.vec3(*axis)), joint)
+                child_axis = normalized_axis(wp.quat_rotate(wp.quat(*child_frame[3:]), wp.vec3(*axis)), joint)
+                if parent_affine < 0:
+                    # A moving parent must retain the free COM predictor to conserve pair momentum.
+                    world_hinges[child_affine] = parent_axis
+                hinge_rows.append(len(spring_indices))
+                spring_indices.extend([(parent_affine, child_affine)] * 2)
+                spring_points0.extend((parent_frame[:3], parent_axis))
+                spring_points1.extend((child_frame[:3], child_axis))
+                continue
+            if construction in ("ball", "fixed"):
                 offsets = [np.zeros(3)]
-            elif construction == "hinge":
-                offsets = [np.zeros(3), attachment_distance * axis]
-            elif construction == "fixed":
-                first = np.array((1.0, 0.0, 0.0))
-                second = np.array((0.0, 1.0, 0.0))
-                offsets = [
-                    np.zeros(3),
-                    attachment_distance * first,
-                    attachment_distance * second,
-                ]
-            else:
-                first, _ = self._perpendicular_axes(axis)
-                offsets = [np.zeros(3), attachment_distance * axis]
-                if construction == "slider":
-                    offsets.extend(
-                        [
-                            attachment_distance * first,
-                            attachment_distance * (first + axis),
-                        ]
-                    )
-
-            parent_points = self._joint_frame_points(
-                joint_parent_frames[joint], offsets
-            )
-            child_points = self._joint_frame_points(joint_child_frames[joint], offsets)
-            if construction in ("ball", "hinge", "fixed"):
+                if construction == "fixed":
+                    offsets.extend([np.array((attachment_distance, 0.0, 0.0)), np.array((0.0, attachment_distance, 0.0))])
+                parent_points = self._joint_frame_points(joint_parent_frames[joint], offsets)
+                child_points = self._joint_frame_points(joint_child_frames[joint], offsets)
                 for parent_point, child_point in zip(parent_points, child_points):
                     spring_indices.append((parent_affine, child_affine))
                     spring_points0.append(parent_point)
                     spring_points1.append(child_point)
-                    spring_stiffnesses.append(1.0)
-                    spring_rest_lengths.append(0.0)
                 continue
 
             line_lower = -line_half_length
@@ -2443,11 +2465,20 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
                     f"[{line_lower}, {line_upper}]."
                 )
 
-            line_offsets = []
-            point_offsets = offsets
-            for point_offset in point_offsets:
-                line_offsets.append(point_offset + line_lower * axis)
-                line_offsets.append(point_offset + line_upper * axis)
+            if construction == "slider":
+                # Symmetric guides avoid a spurious moment on axial impact. Each guide
+                # spans both child markers plus the authored travel between the stops.
+                transverse, _ = self._perpendicular_axes(axis)
+                half = 0.5 * attachment_distance
+                guides = [-half * transverse, half * transverse]
+                offsets = [guide + end * axis for guide in guides for end in (-half, half)]
+                bounds = (line_lower - half, line_upper + half)
+                line_offsets = [guide + end * axis for guide in guides for _ in range(2) for end in bounds]
+            else:
+                # Cylindrical joints leave twist free by keeping both points on the axis.
+                offsets = [np.zeros(3), attachment_distance * axis]
+                line_offsets = [offset + end * axis for offset in offsets for end in (line_lower, line_upper)]
+            child_points = self._joint_frame_points(joint_child_frames[joint], offsets)
             parent_line_points = self._joint_frame_points(
                 joint_parent_frames[joint], line_offsets
             )
@@ -2457,7 +2488,6 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
                 line_points.append(child_point)
                 line_endpoints0.append(parent_line_points[2 * index])
                 line_endpoints1.append(parent_line_points[2 * index + 1])
-                line_stiffnesses.append(1.0)
                 line_dampings.append(constraint_damping)
 
         self._apply_joint_drive_armature(
@@ -2465,22 +2495,33 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
             drive_dof_indices,
             drive_armature,
         )
-        spring_stiffnesses, line_stiffnesses = (
-            self._normalize_joint_constraint_stiffnesses(
-                spring_indices,
-                spring_points0,
-                spring_points1,
-                line_indices,
-                line_points,
-                line_endpoints0,
-                line_endpoints1,
-            )
+        spring_stiffnesses = np.empty(len(spring_indices), dtype=np.float64)
+        ordinary = np.ones(len(spring_indices), dtype=bool)
+        if hinge_rows:
+            # Keep both hinge rows out of the per-world spectral scale. Otherwise an unrelated
+            # attachment can change a hinge's resistance to tilt.
+            rows = np.asarray(hinge_rows)
+            points = np.stack((spring_points0, spring_points1), axis=1).astype(np.float64)
+            spring_stiffnesses[rows], spring_stiffnesses[rows + 1] = self._hinge_stiffnesses(
+                np.asarray(spring_indices)[rows], points[rows], points[rows + 1]
+            ).T
+            ordinary[rows] = ordinary[rows + 1] = False
+            directions = np.zeros(len(spring_indices), dtype=np.int32)
+            directions[rows + 1] = 1
+            self._joint_body_spring_is_direction = wp.array(directions, dtype=wp.int32, device=self.model.device)
+        point_rows = np.flatnonzero(ordinary)
+        spring_stiffnesses[ordinary], line_stiffnesses = self._normalize_joint_constraint_stiffnesses(
+            [spring_indices[i] for i in point_rows],
+            [spring_points0[i] for i in point_rows],
+            [spring_points1[i] for i in point_rows],
+            line_indices,
+            line_points,
+            line_endpoints0,
+            line_endpoints1,
         )
 
-        def append_array(
-            current: Any | None, generated: list[Any], dtype: Any
-        ) -> Any | None:
-            if not generated:
+        def append_array(current: Any | None, generated: list[Any] | np.ndarray, dtype: Any) -> Any | None:
+            if len(generated) == 0:
                 return current
             values = np.asarray(generated)
             if current is not None and len(current):
@@ -2500,7 +2541,7 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
             self._body_spring_stiffnesses, spring_stiffnesses, wp.float32
         )
         self._body_spring_rest_lengths = append_array(
-            self._body_spring_rest_lengths, spring_rest_lengths, wp.float32
+            self._body_spring_rest_lengths, np.zeros(len(spring_indices), dtype=np.float32), wp.float32
         )
         self._body_point_line_indices = append_array(
             self._body_point_line_indices, line_indices, wp.vec2i
@@ -2522,6 +2563,11 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
         )
         self._joint_body_spring_count = len(spring_indices)
         self._joint_body_point_line_count = len(line_indices)
+        if world_hinges:
+            axes = np.zeros((len(affine_body_ids), 3), dtype=np.float32)
+            for child, axis in world_hinges.items():
+                axes[child] = axis
+            self._world_hinge_axes = wp.array(axes, dtype=wp.vec3, device=self.model.device)
         if drive_types:
             device = self.model.device
             self._joint_drive_types = wp.array(
@@ -2698,6 +2744,46 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
         )
         return self._wp.array(scales, dtype=self._wp.float32, device=self.model.device)
 
+    def _hinge_stiffnesses(
+        self,
+        bodies: np.ndarray,
+        anchors: np.ndarray,
+        axes: np.ndarray,
+    ) -> np.ndarray:
+        """Return the effective anchor mass and transverse inertia for each hinge."""
+        # Each side contributes inverse mass/inertia only if it can move. A world
+        # endpoint has no proxy and prescribed bodies have inactive proxy columns.
+        proxies = self._affine_body_indices.numpy()[np.maximum(bodies, 0)]
+        active = (self._particle_flags.numpy()[proxies] & int(_newton.ParticleFlags.ACTIVE)) != 0
+        active[bodies < 0] = False
+        worlds = self.model.particle_world.numpy()[proxies[..., 0]]
+        if np.any(active[..., 0].all(axis=1) & (worlds[:, 0] != worlds[:, 1])):
+            raise ValueError("Generated joints cross Newton worlds.")
+
+        response = np.zeros((*bodies.shape, 2), dtype=np.float64)
+        moving = active[..., 0]
+        response[..., 0][moving] = 1.0 / self._affine_body_masses.numpy()[bodies[moving]].astype(np.float64)
+        rotating = active[..., 1]
+        ids = bodies[rotating]
+        inertia = self._affine_body_inertia.numpy()[ids].astype(np.float64)
+        half_trace = 0.5 * np.trace(inertia, axis1=1, axis2=2)
+        # In direct affine coordinates the point Jacobian is [1, r]. Its angular
+        # block acts on the second moment D, not on the rigid inertia tensor I.
+        offset = anchors[rotating] - self._affine_body_com.numpy()[ids]
+        moment = half_trace[:, None, None] * np.eye(3) - inertia
+        solved = np.linalg.solve(moment, offset[..., None])[..., 0]
+        response[..., 0][rotating] += np.sum(offset * solved, axis=1)
+
+        # A unit direction has Jacobian [0, a]. Average the two inertias orthogonal
+        # to a so tilt stiffness is independent of both COM offsets and marker spacing.
+        axis = axes[rotating]
+        transverse = half_trace - 0.5 * np.einsum("ni,nij,nj->n", axis, inertia, axis)
+        if not np.isfinite(transverse).all() or np.any(transverse <= 0.0):
+            raise ValueError("Hinges require finite positive transverse inertia.")
+        response[..., 1][rotating] = 1.0 / transverse
+        total = response.sum(axis=1)
+        return np.divide(1.0, total, out=np.zeros_like(total), where=total > 0.0)
+
     def _normalize_joint_constraint_stiffnesses(
         self,
         spring_indices: list[tuple[int, int]],
@@ -2857,9 +2943,8 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
                 constraint_stiffnesses[constraint] = stiffness
                 metric += stiffness * np.outer(vector, vector)
 
-            # Coupled constraints can reinforce one another. A final per-world
-            # Normalization preserves Config.constraint_alpha as the maximum
-            # generalized eigenvalue of dt^2*K_joint against the proxy mass matrix.
+            # Coupled rows can reinforce one another. Bound the generalized eigenvalue
+            # of this group by constraint_alpha. Hinges use independent physical weights.
             normalized_metric = mass_whitener.T @ metric @ mass_whitener
             maximum_eigenvalue = float(np.max(np.linalg.eigvalsh(normalized_metric)))
             if not np.isfinite(maximum_eigenvalue) or maximum_eigenvalue <= 0.0:
@@ -3320,9 +3405,11 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
         self._synreal_model.particle_count = particle_count
         self._synreal_model.particle_state_count = state_particle_count
         self._synreal_model.world_count = self._shared_world_count
+        # Nonuniform worlds use explicit particle_world indices even when the native
+        # geometry is stored as one block. They still need all physical gravity rows.
         self._synreal_model.gravity = self._as_span(
             self.model.gravity,
-            self._shared_world_count,
+            len(self.model.gravity),
             expected_dtype=self._wp.vec3,
         )
         self._synreal_model.particle_rest_positions = self._as_span(
@@ -3540,6 +3627,12 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
         self._synreal_model.joint_body_spring_count = self._shared_counts.get(
             "joint_body_spring_count", self._joint_body_spring_count
         )
+        if self._joint_body_spring_is_direction is not None:
+            self._synreal_model.joint_body_spring_is_direction = self._as_span(
+                self._joint_body_spring_is_direction,
+                self._synreal_model.joint_body_spring_count,
+                expected_dtype=self._wp.int32,
+            )
         if body_spring_count:
             self._synreal_model.body_spring_indices = self._as_span(
                 self._body_spring_indices, body_spring_count, expected_dtype=self._wp.vec2i
@@ -3691,23 +3784,26 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
             self._synreal_model.joint_drive_target_indices = self._as_span(
                 self._joint_drive_target_indices, joint_drive_count, expected_dtype=self._wp.int32
             )
+            # Identical initial values do not imply shared storage. Graph replays may edit the
+            # motor parameters of just one world while the geometric template remains shared.
+            parameter_count = int(self.model.joint_dof_count)
             self._synreal_model.joint_target_stiffnesses = self._as_span(
-                self.model.joint_target_ke, self._synreal_model.joint_dof_count, expected_dtype=self._wp.float32
+                self.model.joint_target_ke, parameter_count, expected_dtype=self._wp.float32
             )
             self._synreal_model.joint_target_dampings = self._as_span(
-                self.model.joint_target_kd, self._synreal_model.joint_dof_count, expected_dtype=self._wp.float32
+                self.model.joint_target_kd, parameter_count, expected_dtype=self._wp.float32
             )
             self._synreal_model.joint_effort_limits = self._as_span(
-                self.model.joint_effort_limit, self._synreal_model.joint_dof_count, expected_dtype=self._wp.float32
+                self.model.joint_effort_limit, parameter_count, expected_dtype=self._wp.float32
             )
             self._synreal_model.joint_target_modes = self._as_span(
-                self.model.joint_target_mode, self._synreal_model.joint_dof_count, expected_dtype=self._wp.int32
+                self.model.joint_target_mode, parameter_count, expected_dtype=self._wp.int32
             )
             self._synreal_model.joint_passive_dampings = self._as_span(
-                self.model.joint_damping, self._synreal_model.joint_dof_count, expected_dtype=self._wp.float32
+                self.model.joint_damping, parameter_count, expected_dtype=self._wp.float32
             )
             self._synreal_model.joint_armature = self._as_span(
-                self.model.joint_armature, self._synreal_model.joint_dof_count, expected_dtype=self._wp.float32
+                self.model.joint_armature, parameter_count, expected_dtype=self._wp.float32
             )
             for native_name, model_name in (
                 ("joint_limit_lower", "joint_limit_lower"),
@@ -3716,7 +3812,7 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
                 ("joint_limit_dampings", "joint_limit_kd"),
             ):
                 setattr(self._synreal_model, native_name, self._as_span(
-                    getattr(self.model, model_name), self._synreal_model.joint_dof_count, expected_dtype=self._wp.float32
+                    getattr(self.model, model_name), parameter_count, expected_dtype=self._wp.float32
                 ))
 
         shape_count = self._shared_counts.get(
@@ -4302,10 +4398,11 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
 
         When affine-body inertial prediction is enabled, Python integrates the
         rigid-body inertia state including the applied body wrench, then converts
-        its pose displacement into affine-proxy secant velocities. Joint
-        actuator forces use MuJoCo's mode and actuator-limit semantics. Position
-        error is evaluated before integration; actuator and passive damping are
-        linearized implicitly in velocity, as in MuJoCo's ``implicitfast``.
+        its pose displacement into affine-proxy secant velocities. Joint drives
+        evaluate position and velocity feedback at each nonlinear iterate.
+        Position targets respect joint limits. Actuator effort limits exclude
+        applied generalized forces and passive damping. Optional telemetry
+        reports the instantaneous effort before integration.
         Gravity, particle forces, joint constraints, and contacts retain their
         native paths.
         The native solver then applies affine rigidity, joints, and contacts to
@@ -4315,6 +4412,9 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
         position and linear-velocity fields. In ``InertiaMode.NONE``, the
         returned proxy velocities are projected onto the rigid velocity field
         represented by ``state_out.body_qd`` so the two representations round-trip.
+        Prescribed bodies retain their input poses. A nonzero input ``body_qd``
+        supplies their contact surface twist, including stationary conveyors;
+        otherwise, contact velocity is inferred from the authored pose change.
         """
         self.validate_observables(observables, contacts)
         contact_force = None
@@ -4349,8 +4449,7 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
             self._prepare_cable_dahl(state_in)
         if self._joint_drive_types is not None and len(self._joint_drive_types):
             # The rigid predictor overwrites particle_qd with its secant target.
-            # Capture physical joint velocity before that overwrite for both
-            # joint-space armature and the implicit velocity linearization.
+            # Armature needs the physical input velocity before that overwrite.
             self.compute_joint_drive_effort(
                 state_in,
                 control,
@@ -4367,6 +4466,13 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
             affine_body_state_count and inertia_mode != NONE
         )
         if use_rigid_body_inertia:
+            transport_hinges = (
+                self._world_hinge_axes is not None
+                and inertia_mode == MIDPOINT_CAYLEY
+                and self.config.joint_constraint_mode == JointConstraintMode.AUGMENTED_LAGRANGIAN
+                and self.config.constraint_alpha > 0.0
+                and self.config.nonlinear_iterations > 0
+            )
             self._wp.launch(
                 _predict_affine_body_inertia,
                 dim=affine_body_state_count,
@@ -4379,6 +4485,9 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
                     self.model.body_mass,
                     self._affine_body_inertia,
                     self._fixed_affine_body_flags,
+                    self._world_hinge_axes if transport_hinges else None,
+                    self.model.body_world,
+                    self.model.gravity,
                     inertia_mode,
                     dt,
                 ],
@@ -4432,7 +4541,7 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
                 dim=affine_body_state_count,
                 inputs=[self._affine_body_indices, self._affine_body_ids, self._fixed_affine_body_flags,
                         self._rotation_locked_affine_body_flags,
-                        self._affine_body_com, state_in.body_q, dt],
+                        self._affine_body_com, state_in.body_q, state_in.body_qd, dt],
                 outputs=[state_in.particle_q, state_in.particle_qd],
                 device=self.device,
                 stream=stream,

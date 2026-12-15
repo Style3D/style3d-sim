@@ -10,7 +10,7 @@
 #
 # Users can pick bodies by right-clicking and dragging with the mouse.
 #
-# Command: python -m newton.examples basic_urdf
+# Command: python examples/example_basic_urdf.py --solver synreal
 #
 ###########################################################################
 
@@ -25,23 +25,19 @@ import style3d_sim as s3d
 class Example:
     def __init__(self, viewer, args):
         newton.use_coord_layout_targets = True
-        # setup simulation parameters first
+        self.solver_type = args.solver if hasattr(args, "solver") and args.solver else "xpbd"
         self.fps = 100
         self.frame_dt = 1.0 / self.fps
         self.sim_time = 0.0
-        self.sim_substeps = 10
+        self.sim_substeps = 2 if self.solver_type == "synreal" else 10
         self.sim_dt = self.frame_dt / self.sim_substeps
         self.update_step_interval = 1
 
         self.world_count = args.world_count
-        self.solver_type = args.solver if hasattr(args, "solver") and args.solver else "xpbd"
-
         self.viewer = viewer
 
         builder_type = s3d.ModelBuilder if self.solver_type == "synreal" else newton.ModelBuilder
-        builder = builder_type(up_axis=newton.Axis.Z)
-
-        quadruped = builder_type()
+        quadruped = builder_type(up_axis=newton.Axis.Z)
 
         # set default parameters for the quadruped
         quadruped.default_joint_cfg.armature = 0.01
@@ -62,6 +58,7 @@ class Example:
             newton.examples.get_asset("quadruped.urdf"),
             xform=wp.transform(wp.vec3(0.0, 0.0, 0.7), wp.quat_identity()),
             floating=True,
+            joint_damping_mode="drive",
             enable_self_collisions=False,
             ignore_inertial_definitions=True,  # Use geometry-based inertia for stability
         )
@@ -96,14 +93,20 @@ class Example:
             self.solver = newton.solvers.SolverVBD(
                 self.model,
                 iterations=2,
+                rigid_compliant_alm=False,
             )
         elif self.solver_type == "synreal":
             self.solver = s3d.NewtonSolver(self.model)
-            self.solver.config.nonlinear_iterations = 20
-            self.solver.config.linear_iterations = 2
+            # Resolve the coupled leg and contact response before each joint multiplier update.
+            # Two PCG iterations leave a residual that grows after the feet land.
+            self.solver.config.affine_body_block_preconditioner = True
+            self.solver.config.constraint_alpha = 2.0e3
+            self.solver.config.nonlinear_iterations = 6
+            self.solver.config.linear_iterations = 20
         else:
             self.update_step_interval = 1
-            self.solver = newton.solvers.SolverXPBD(self.model)
+            # Converge the foot contacts and leg constraints within each XPBD substep.
+            self.solver = newton.solvers.SolverXPBD(self.model, iterations=10)
 
         self.state_0 = self.model.state()
         self.state_1 = self.model.state()
@@ -184,7 +187,7 @@ class Example:
             type=str,
             default="synreal",
             choices=["vbd", "xpbd", "synreal"],
-            help="Solver type: xpbd (default) or vbd",
+            help="Solver type: synreal (default), vbd, or xpbd.",
         )
         return parser
 

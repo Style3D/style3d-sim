@@ -82,6 +82,32 @@
       "test_final": true
     },
     {
+      "name": "example_cable_coil_tie",
+      "upstream": "cable/example_cable_coil_tie.py",
+      "num_frames": 100,
+      "defaults": {
+        "device": null,
+        "viewer": "gl",
+        "rerun_address": null,
+        "output_path": "output.usd",
+        "num_frames": 100,
+        "render_fps": null,
+        "headless": false,
+        "test": false,
+        "quiet": false,
+        "paused": false,
+        "benchmark": false,
+        "warp_config": [],
+        "realtime": false
+      },
+      "simulation": {
+        "fps": "self.fps",
+        "sim_substeps": "self.sim_substeps",
+        "sim_iterations": "self.sim_iterations"
+      },
+      "test_final": true
+    },
+    {
       "name": "example_cable_plectoneme",
       "upstream": "cable/example_cable_plectoneme.py",
       "num_frames": 780,

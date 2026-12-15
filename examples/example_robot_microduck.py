@@ -74,7 +74,7 @@ class Example:
         self.solver_type = args.solver
         self.device = wp.get_device()
         self.frame_dt = 0.01
-        self.sim_substeps = 4
+        self.sim_substeps = 6 if self.solver_type == "synreal" else 4
         self.sim_dt = self.frame_dt / self.sim_substeps
         self.sim_time = 0.0
         self.command = np.asarray(args.command, dtype=np.float32)
@@ -147,8 +147,8 @@ class Example:
             config.joint_constraint_mode = s3d.JointConstraintMode.AUGMENTED_LAGRANGIAN
             config.nonlinear_solver = s3d.NonlinearSolver.NEWTON
             config.inertia_mode = s3d.InertiaMode.MIDPOINT_CAYLEY
-            config.joint_constraint_primal_iterations = 3
-            config.nonlinear_iterations = 5
+            config.joint_constraint_primal_iterations = 2
+            config.nonlinear_iterations = 6
             config.linear_iterations = 50
         self.state_0, self.state_1 = self.model.state(), self.model.state()
         self.control = self.model.control()
@@ -185,6 +185,8 @@ class Example:
         # State.assign also restores SynReal's authoritative affine proxy particles.
         self.state_0.assign(self.initial_state)
         self.state_1.assign(self.initial_state)
+        if self.solver_type == "synreal":
+            self.solver.sync_affine_body_state(self.state_0)
         self.policy.reset()
         self.targets.fill(0.0)
         self.targets[self.target_indices] = self.policy.default_pose
@@ -220,12 +222,15 @@ class Example:
         self.viewer.log_state(self.state_0)
         self.viewer.end_frame()
 
-    def test_final(self):
+    def test_post_step(self):
         poses = self.state_0.body_q.numpy()
         if not np.isfinite(poses).all() or not np.isfinite(self.state_0.body_qd.numpy()).all():
             raise AssertionError("Microduck simulation produced non-finite state")
         if poses[self.root_body, 2] < 0.07:
             raise AssertionError("Microduck fell below its standing height")
+
+    def test_final(self):
+        self.test_post_step()
 
     @staticmethod
     def create_parser():

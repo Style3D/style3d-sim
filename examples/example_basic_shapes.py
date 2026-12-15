@@ -44,6 +44,9 @@ class Example:
             builder.default_shape_cfg.ke = 1.0e8
             builder.default_shape_cfg.kd = 0.0
         else:
+            if self.solver_type == "synreal":
+                # Keep static compression below 0.1 mm even for a 600 kg shape on one contact.
+                builder.default_shape_cfg.ke = 1.0e8
             builder.default_shape_cfg.mu_torsional = 0.01  # Contact stiffness
             builder.default_shape_cfg.mu_rolling = 3e-3  # Contact stiffness
 

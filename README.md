@@ -51,128 +51,71 @@ for installation, authentication, simulation tutorials, and API references.
 
 ## Requirements
 
-For normal development and execution:
+- Windows or Linux with CPython 3.11 or 3.12.
+- An NVIDIA GPU, driver and CUDA 12 runtime compatible with the installed Warp and Newton packages.
+- Git and [uv](https://docs.astral.sh/uv/). Enable Git LFS to download the public binaries.
 
-- Windows or Linux.
-- CPython 3.11 or 3.12.
-- NVIDIA GPU, driver, and CUDA 12 runtime compatible with the installed Warp/Newton packages.
-- [`uv`](https://docs.astral.sh/uv/).
+Native development also requires CMake 3.20 or newer on your PATH, the CUDA Toolkit and a compatible C++20 compiler.
+Use Visual Studio with MSVC on Windows.
 
-For the public prebuilt workflow, install:
-
-- Git, to fetch the public binary submodule.
-
-Prebuilt extensions need the CUDA 12 runtime; the full CUDA Toolkit is required only for native source builds.
-
-For native source development by authorized internal developers, also install:
-
-- CMake 3.20 or newer (automatically provided by the Python build backend when needed).
-- A C++20 compiler.
-- CUDA Toolkit and a compatible host compiler.
-- Visual Studio/MSVC on Windows.
-
-The examples require the optional `examples` dependency group. The locomotion
-examples require the larger `locomotion` dependency group.
-
-## Clone and initialize the public components
-
-Clone the public repository without recursively fetching the private native source:
+## Build and install
 
 ```bash
 git clone https://github.com/Style3D/style3d-sim.git
 cd style3d-sim
 ```
 
-The public prebuilt extension is maintained in `style3d-sim-bin`:
+Choose the workflow for your checkout **before the first sync**.
+
+### Public checkout
 
 ```bash
-git submodule update --init style3d-sim-bin
+uv sync --extra examples
 ```
 
-The `synreal-solver` submodule is closed source and requires internal access. External
-users should not try to initialize it; use a matching prebuilt extension instead.
+On a fresh clone, this initializes only the public `style3d-sim-bin` submodule and installs the matching extension
+and license in the virtual environment. See the [installation guide](docs/getting-started/installation.en.md)
+for updating the binary after a pull.
 
-## Build and install
+### Native development (internal developers only)
 
-The `scikit-build-core` backend runs CMake and installs the Python package together with the native extension.
-Package builds use the public prebuilt extension by default, even when a private source checkout is present.
-See the [installation guide](docs/getting-started/installation.md) for complete Windows and Linux instructions.
-
-### Prepare and activate the environment
-
-Install dependencies first, then activate the environment before installing the package.
-
-Bash or Zsh:
-
-```bash
-uv sync --extra examples --no-install-project
-source .venv/bin/activate
-```
-
-PowerShell:
-
-```powershell
-uv sync --extra examples --no-install-project
-.\.venv\Scripts\Activate.ps1
-```
-
-Run the following installation commands in the same terminal. The backend selects the environment's Python automatically.
-
-### Use a prebuilt native extension
-
-Use this mode when a matching binary is available in `style3d-sim-bin`:
-
-```bash
-git submodule update --init style3d-sim-bin
-uv pip install .
-```
-
-For development, use an editable install so Python source changes take effect directly:
-
-```bash
-uv pip install -e .
-```
-
-These commands work in PowerShell and Bash. No manual `PYTHONPATH` or `Python_EXECUTABLE` setting is required.
-Once the binary submodule is initialized, `uv sync --extra examples` also installs the project in editable mode.
-
-### Build the native solver from source (internal developers only)
-
-This mode compiles the closed-source C++/CUDA `synreal-solver` submodule locally and
-requires authorized internal access. It is unavailable to external contributors:
+Skip the first command if you already have the private source and its dependencies.
 
 ```bash
 git submodule update --init --recursive synreal-solver
-uv pip install -e . -C cmake.define.SYNREAL_SOLVER_USE_PREBUILT=OFF
+uv sync --extra examples
+uv run cmake -S . -B build/native -DCMAKE_BUILD_TYPE=Release
 ```
 
-Use source mode only when an authorized internal checkout includes `synreal-solver/`.
-Re-run the installation command after C++/CUDA changes.
-In source mode, use `uv sync --extra examples --no-install-project --inexact` when syncing dependencies,
-and `uv run --no-sync` when running commands to retain the native install.
-
-### Build a wheel
-
-Build a wheel for the active Python version and platform:
+When `synreal-solver/CMakeLists.txt` exists, sync leaves the native extension to the developer.
+Build and install it once before the first import and again after C++ or CUDA changes.
 
 ```bash
-uv build --wheel
+cmake --build build/native --config Release --target install
 ```
 
-The wheel includes the Python source, type stubs, matching native extension, and binary license.
-An internal source build can use `uv build --wheel -C cmake.define.SYNREAL_SOLVER_USE_PREBUILT=OFF`.
-Public source distributions include the prebuilt binaries and exclude the private native source.
+The install target writes `_core` to `src/style3d_sim/`. Restart any Python process that loaded the previous version.
 
 ### Verify the installation
 
 ```bash
-python -c "import style3d_sim as s3d; print(s3d.__file__)"
-python -c "import style3d_sim._core as core; print(core.__file__)"
+uv run python -c "import style3d_sim._core as core; print(core.__file__)"
 ```
 
-The extension filename must match the active Python version, operating system,
-and architecture. For example, a 64-bit CPython 3.12 Windows installation uses
-a file similar to `_core.cp312-win_amd64.pyd`.
+The extension should load from `site-packages/style3d_sim/` in a public checkout or `src/style3d_sim/` in a native checkout.
+Both workflows load the Python files from `src/style3d_sim/`.
+
+### Build a wheel
+
+Regular wheels use the public binaries even in a native checkout.
+
+```bash
+git submodule update --init -- style3d-sim-bin
+uv build --wheel
+```
+
+An explicit source build uses `uv build --wheel -C cmake.define.SYNREAL_SOLVER_USE_PREBUILT=OFF`.
+Public source distributions include the prebuilt binaries and exclude private native source.
 
 ## Authentication
 

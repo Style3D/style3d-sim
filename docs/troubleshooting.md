@@ -4,8 +4,9 @@
 
 典型错误：`ModuleNotFoundError: No module named 'style3d_sim._core'`。
 
-1. 完成 [安装](getting-started/installation.md)，使用 `uv pip install -e .` 或 `uv sync` 安装包。
-2. 确认扩展安装在当前虚拟环境的 `site-packages/style3d_sim/`。
+1. 在仓库根目录执行 `uv sync --extra examples`，参见 [安装](getting-started/installation.md)。
+2. 如果存在 `synreal-solver/CMakeLists.txt`，手动编译并安装扩展到 `src/style3d_sim/`。
+   没有源码时，检查虚拟环境的 `site-packages/style3d_sim/` 下是否有预编译扩展。
 3. 检查扩展 Python ABI 是否匹配 `.venv`；不能用 CPython 3.11 的文件运行在 3.12 上。
 4. 清除手动设置的旧 `PYTHONPATH`，避免加载其他工作副本。
 
@@ -23,18 +24,23 @@ uv run python -c "import style3d_sim as s3d; print(s3d.__file__)"
 uv run python -c "import style3d_sim._core as core; print(core.__file__)"
 ```
 
-如果指向系统 site-packages，激活当前项目的 `.venv` 并重新安装包。
-Python wrapper 已更新但 `_core` 仍是旧构建时，也可能出现缺少属性或枚举的错误；更新两个组件的匹配版本。
+- 使用公开预编译扩展时，先执行 `git submodule update --init -- style3d-sim-bin`，再运行 `uv sync --extra examples`。
+- 使用原生源码时，修改 C++ 或 CUDA 后执行 `cmake --build build/native --config Release --target install`。
+- 如果扩展仍从错误目录加载，执行一次 `uv sync --extra examples --reinstall-package style3d-sim`。
+
+重启 Python 进程以加载新扩展。
 
 ## 子模块初始化失败
 
-公开的 `style3d-sim-bin` 子模块为外部用户提供预编译扩展。
-`synreal-solver` 子模块是闭源原生后端，仅向获授权的内部开发人员开放；克隆公开根仓库不会获得其源码权限。外部用户应初始化 `style3d-sim-bin` 并使用匹配的二进制版本。
-克隆根仓库成功不意味着有原生子模块权限。
+使用公开预编译扩展时，确认 Git 可以访问 `style3d-sim-bin`，然后重试 `git submodule update --init -- style3d-sim-bin`。
+只有获授权的内部开发人员需要初始化私有子模块 `synreal-solver`。
+
+如果 `style3d-sim-bin` 中的 `.pyd` 或 `.so` 只有一百多字节，说明下载的是 Git LFS 指针。
+启用 Git LFS 后，执行 `git -C style3d-sim-bin lfs pull`，再运行 `uv sync --extra examples --reinstall-package style3d-sim`。
 
 ## CMake 找不到 pybind11 / Python / CUDA
 
-使用包安装命令时，构建后端会自动提供 pybind11 并选择 Python，无需手动指定解释器路径。
+先用 `uv sync --extra examples` 安装默认开发依赖，再通过 `uv run cmake` 配置工程以选用项目环境的 Python 和 pybind11。
 获授权的内部源码构建需检查 `nvcc --version`、host compiler 和 CMake；Windows 使用兼容的开发者终端。
 更改工具链后用新 build 目录重新 configure，避免旧缓存。
 

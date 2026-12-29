@@ -4,8 +4,9 @@
 
 Typical error: `ModuleNotFoundError: No module named 'style3d_sim._core'`.
 
-1. Complete [Installation](getting-started/installation.en.md) with `uv pip install -e .` or `uv sync`.
-2. Confirm the extension is in the current virtual environment's `site-packages/style3d_sim/`.
+1. Run `uv sync --extra examples` at the repository root as described in [Installation](getting-started/installation.en.md).
+2. If `synreal-solver/CMakeLists.txt` exists, build and install the extension manually into `src/style3d_sim/`.
+   Otherwise check for the prebuilt extension in the virtual environment's `site-packages/style3d_sim/`.
 3. Match the extension's Python ABI to `.venv`; a CPython 3.11 binary cannot run under 3.12.
 4. Clear any old manual `PYTHONPATH` setting that could load another checkout.
 
@@ -23,19 +24,25 @@ uv run python -c "import style3d_sim as s3d; print(s3d.__file__)"
 uv run python -c "import style3d_sim._core as core; print(core.__file__)"
 ```
 
-If these point to system site-packages, activate the project's `.venv` and reinstall the package.
-A newer wrapper paired with an older `_core` may cause missing attributes or enums; update both to matching versions.
+- For the public binary, run `git submodule update --init -- style3d-sim-bin` followed by `uv sync --extra examples`.
+- For a native build, run `cmake --build build/native --config Release --target install` after editing C++ or CUDA.
+- If the extension still loads from the wrong directory, run `uv sync --extra examples --reinstall-package style3d-sim` once.
+
+Restart Python to load the updated extension.
 
 ## Submodule Initialization Fails
 
-The public `style3d-sim-bin` submodule provides prebuilt extensions for external users.
-The `synreal-solver` submodule is a closed-source native backend available only to authorized
-internal developers. Cloning the public root repository does not grant access to its source.
-External users should initialize `style3d-sim-bin` and use a matching binary release.
+For a public checkout, check that Git can reach `style3d-sim-bin` and retry
+`git submodule update --init -- style3d-sim-bin`. Only authorized internal developers need the private
+`synreal-solver` submodule.
+
+If a `.pyd` or `.so` in `style3d-sim-bin` is only about 130 bytes, it is a Git LFS pointer.
+Enable Git LFS, run `git -C style3d-sim-bin lfs pull`, then run `uv sync --extra examples --reinstall-package style3d-sim`.
 
 ## CMake Cannot Find pybind11, Python, or CUDA
 
-Package installation supplies pybind11 through the build backend and selects Python automatically; no interpreter path is needed.
+Run `uv sync --extra examples` to install the default development dependencies. Configure with `uv run cmake`
+to select Python and pybind11 from the project environment.
 For authorized internal source builds, check `nvcc --version`, the host compiler, and CMake.
 Use a compatible developer terminal on Windows.
 After toolchain changes, configure a new build directory to avoid stale cache entries.

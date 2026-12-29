@@ -30,7 +30,7 @@ call the authentication API yourself.
     uv run python examples/example_basic_shapes.py --solver synreal
     ```
 
-First set the source path as described in [Installation](installation.en.md).
+First [verify the installation](installation.en.md) in the project environment.
 Use `STYLE3D_SIM_ACCOUNT` and `STYLE3D_SIM_PASSWORD` for credentials.
 
 These variables belong to the current terminal process and processes launched from it.

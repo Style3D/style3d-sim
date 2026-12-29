@@ -29,7 +29,7 @@
     uv run python examples/example_basic_shapes.py --solver synreal
     ```
 
-请先完成 [安装](installation.md) 中的源码路径设置。
+请先在项目环境中完成 [安装验证](installation.md)。
 使用 `STYLE3D_SIM_ACCOUNT` 和 `STYLE3D_SIM_PASSWORD` 设置凭据。
 
 变量只作用于当前终端及由它启动的进程。关闭终端不会影响已经启动且继承变量的子进程，

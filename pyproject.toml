@@ -54,6 +54,13 @@ line-length = 128
 [tool.pytest.ini_options]
 pythonpath = ["."]
 
+[tool.uv]
+# A new prebuilt extension can ship without a Python package version bump.
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "style3d-sim-bin/git_commit.txt" },
+]
+
 [[tool.uv.index]]
 name = "pytorch-cu132"
 url = "https://download.pytorch.org/whl/cu132"
@@ -64,7 +71,7 @@ torch = { index = "pytorch-cu132" }
 
 [tool.scikit-build]
 cmake.build-type = "Release"
-# Keep public installs independent of any private source checkout.
+# Regular wheels use public binaries even in a native checkout.
 cmake.define.SYNREAL_SOLVER_USE_PREBUILT = "ON"
 # Include only the files needed to rebuild public wheels, even in an internal checkout.
 sdist.exclude = ["*"]

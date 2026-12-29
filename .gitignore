@@ -5,6 +5,7 @@ __pycache__/
 
 # C extensions
 *.so
+/src/style3d_sim/_core*.pdb
 
 # Distribution / packaging
 .Python

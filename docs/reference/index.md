@@ -98,10 +98,10 @@ s3d.set_log_callback(log_message)
 ## 参考页如何更新
 
 文档构建从 `.py` 与 `_core.pyi` 静态提取公开签名、属性和 docstring。
-Python 签名变更会自动反映在页面上；原生接口变更后，维护者先用匹配的扩展更新 stubs：
+Python 签名变更会自动反映在页面上。原生接口变更后，在已安装 `dev` 依赖和匹配版本的 `_core` 扩展的环境中重新生成 `_core.pyi`。
 
 ```bash
-uv run poe stubs
+uv run --no-sync pybind11-stubgen style3d_sim._core -o src
 ```
 
 API 参考不会加载 `_core`。原生实现新增但 `.pyi` 未更新时，网页不可能凭空知道新签名。

@@ -98,11 +98,11 @@ Avoid expensive GPU copies in frequent callbacks and exclude credentials from lo
 ## How References Stay Updated
 
 Documentation builds statically extract public signatures, properties, and docstrings from `.py` and `_core.pyi`.
-Python signature changes appear automatically. After a native interface change,
-maintainers update stubs using the matching extension:
+Python signature changes appear automatically. After a native API change, regenerate `_core.pyi`
+in an environment with the `dev` dependencies and the matching `_core` extension installed.
 
 ```bash
-uv run poe stubs
+uv run --no-sync pybind11-stubgen style3d_sim._core -o src
 ```
 
 The reference generator does not load `_core`. New native interfaces appear only after the stubs are updated.

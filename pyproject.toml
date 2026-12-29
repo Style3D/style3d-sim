@@ -13,7 +13,7 @@ dependencies = [
 [project.optional-dependencies]
 # `uv sync --extra examples`.
 examples = [
-    "newton[examples]>=1.7.0",
+    "newton[examples]",
     "imageio-ffmpeg>=0.6",
     "matplotlib>=3.9",
     "mujoco>=3.3",
@@ -21,8 +21,7 @@ examples = [
 ]
 # Go2/G1 PPO training, checkpoint export, and ONNX Runtime verification.
 locomotion = [
-    "ipywidgets>=8.0.4",
-    "newton[examples]>=1.7.0",
+    "newton[examples]",
     "onnx>=1.17",
     "onnxruntime>=1.20",
     "onnxscript>=0.4",
@@ -42,7 +41,6 @@ docs = [
 dev = [
     "pytest>=9.1.1",
     "pybind11>=2.13",
-    "poethepoet>=0.38",
     "pybind11-stubgen>=2.5",
 ]
 
@@ -51,7 +49,7 @@ requires = ["scikit-build-core>=0.11", "pybind11>=2.13"]
 build-backend = "scikit_build_core.build"
 
 [tool.ruff]
-line-length = 100
+line-length = 128
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
@@ -63,11 +61,8 @@ explicit = true
 
 [tool.uv.sources]
 torch = { index = "pytorch-cu132" }
-torchvision = { index = "pytorch-cu132" }
 
 [tool.scikit-build]
-# Package the public Python sources alongside the compiled `_core` extension.
-wheel.packages = ["src/style3d_sim"]
 cmake.build-type = "Release"
 # Keep public installs independent of any private source checkout.
 cmake.define.SYNREAL_SOLVER_USE_PREBUILT = "ON"
@@ -86,8 +81,3 @@ sdist.include = [
     "/style3d-sim-bin/Windows/Release/*.pyd",
     "/style3d-sim-bin/Linux/Release/*.so",
 ]
-
-[tool.poe.tasks]
-# Generate `_core.pyi` from the docstrings and signatures of the built module.
-# Run `uv run poe stubs` after building or installing the `_core` extension.
-stubs = "pybind11-stubgen style3d_sim._core -o src"

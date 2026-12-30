@@ -95,6 +95,39 @@ finally:
 The viewer requires a graphical environment. Use a headless program first on a remote server.
 For third-party viewer API differences across versions, consult the existing examples.
 
+## Cable Bending and Twist Plasticity
+
+For a model with `ROD` joints, configure plasticity after creating the solver and before CUDA graph capture.
+The values below illustrate the API. Calibrate yield and hardening with loading and unloading tests on the actual cable.
+
+```python
+solver = s3d.NewtonSolver(model)
+solver.configure_cable_plasticity(
+    bend_yield=3.0,
+    twist_yield=3.5,
+    bend_hardening=0.15,
+    twist_hardening=0.15,
+)
+if not solver.cable_plasticity_enabled:
+    raise RuntimeError("CablePlasticity permission required for this example")
+```
+
+- `bend_yield` is the yield curvature (1/m) and `twist_yield` is the yield twist density (rad/m).
+  Both must be positive. Each defaults to positive infinity, disabling that channel.
+  Hardening ratios H/K must be nonnegative and default to zero.
+- Supply scalars or one-dimensional arrays in model `ROD` joint order across all worlds, skipping other joint types.
+  Rods created with `add_rod()` use the mean of adjacent segment lengths.
+  For custom joints without clear capsule geometry, supply `bend_length` or `twist_length` in metres for each active channel.
+- After stepping, `solver.cable_plastic_strain.numpy()` returns the permanent material-frame X/Y bend curvatures
+  and Z twist density for each joint.
+- Use `solver.reset_cable_plasticity()` to clear only plastic history.
+  `solver.reset(state, world_mask=mask)` also clears history for the selected worlds.
+  `solver.disable_cable_plasticity()` disables plasticity. Reconfiguration clears history.
+  Recapture CUDA graphs after configuring or disabling plasticity.
+
+Without `CablePlasticity` permission, the native solver warns and continues with elastic cables.
+The check in this example stops the run when plasticity is required.
+
 ## Reset or Edit Body Poses
 
 After calling `newton.eval_fk()` or writing directly to `state.body_q` / `state.body_qd`, synchronize affine proxies:

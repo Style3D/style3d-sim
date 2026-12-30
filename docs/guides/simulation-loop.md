@@ -92,6 +92,35 @@ finally:
 
 viewer 需要图形环境；远程服务器先用 headless 程序。对第三方 viewer 的不同版本接口，以现有示例为准。
 
+## 线缆弯曲和扭转塑性
+
+含有 `ROD` 关节的模型可以在创建求解器后、采集 CUDA 图前开启塑性。
+下面的屈服值和硬化比仅用于演示，实际光纤需要通过加载与卸载试验标定。
+
+```python
+solver = s3d.NewtonSolver(model)
+solver.configure_cable_plasticity(
+    bend_yield=3.0,
+    twist_yield=3.5,
+    bend_hardening=0.15,
+    twist_hardening=0.15,
+)
+if not solver.cable_plasticity_enabled:
+    raise RuntimeError("CablePlasticity permission required for this example")
+```
+
+- `bend_yield` 是屈服曲率（1/m），`twist_yield` 是屈服扭转密度（rad/m）。
+  两者均须为正，默认值为正无穷，表示关闭对应通道。硬化比为非负的 H/K，默认值为零。
+- 参数可用标量或按模型中 `ROD` 关节顺序排列的一维数组，包含所有世界，跳过其他关节。
+  `add_rod()` 生成的线缆默认采用相邻两段长度的平均值。
+  自定义关节如果无法从胶囊几何推断长度，请为启用的通道指定 `bend_length` 或 `twist_length`（米）。
+- 步进后可用 `solver.cable_plastic_strain.numpy()` 读取每个关节的永久变形。
+  三列依次为材料坐标系中的 X、Y 弯曲曲率和 Z 扭转密度。
+- `solver.reset_cable_plasticity()` 仅清空塑性历史。`solver.reset(state, world_mask=mask)` 同步清空所选世界的历史。
+  `solver.disable_cable_plasticity()` 关闭塑性。重新配置会清空历史，配置或关闭后需重新采集 CUDA 图。
+
+缺少 `CablePlasticity` 权限时，原生求解器会告警并继续使用弹性模型。示例中的检查用于避免误用弹性结果。
+
 ## 重置或直接改变刚体姿态
 
 如果外部程序调用 `newton.eval_fk()`，或者直接写 `state.body_q` / `state.body_qd`，需同步到仿射代理：

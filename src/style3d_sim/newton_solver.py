@@ -31,6 +31,7 @@ __all__ = ["ModelBuilder", "NewtonSolver"]
 
 import warp as wp
 import numpy as np
+from numpy.typing import ArrayLike
 import newton as _newton
 from newton._src.core.reset import reset_world_selected
 from newton._src.solvers.coupled.interface import CouplingInterface
@@ -39,6 +40,7 @@ from .cable_material import (
     init_cable_rest_bend_twist,
     update_cable_dahl_state,
 )
+from .cable_plasticity import CablePlasticity
 
 
 @wp.kernel
@@ -666,7 +668,7 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
     collision pipeline.
     Newton ball, revolute, prismatic, fixed, free, and equivalent D6 joints are
     assembled from affine-body point, direction and point-line constraints. Cable
-    joints retain their stretch, shear, discrete bend/twist, and Dahl materials
+    joints support stretch, shear, discrete bend/twist, plasticity, and Dahl hysteresis
     in both the Newton and projective-dynamics frameworks.
     Joint controls and Newton collision-pipeline contacts are passed to the
     native backend. Native work uses Newton's active CUDA stream and can
@@ -891,6 +893,7 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
             line_half_length=float(joint_line_half_length),
             drive_armature=float(joint_drive_armature),
         )
+        self._cable_plasticity: CablePlasticity | None = None
         self._assemble_cable_constraints()
         self._prepare_affine_inertial_refresh()
         self._validate_model()
@@ -1333,6 +1336,85 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
     def config(self) -> Config:
         """Return the mutable native configuration used by subsequent steps."""
         return self._native_solver.config
+
+    def configure_cable_plasticity(
+        self,
+        *,
+        bend_yield: ArrayLike = np.inf,
+        twist_yield: ArrayLike = np.inf,
+        bend_hardening: ArrayLike = 0.0,
+        twist_hardening: ArrayLike = 0.0,
+        bend_length: ArrayLike | None = None,
+        twist_length: ArrayLike | None = None,
+    ) -> None:
+        """Configure native bending and twist plasticity with a fresh, unstrained history.
+
+        Each argument accepts a scalar or one value per ROD joint in model order, including all worlds.
+        Yield limits are positive curvature (1/m) and twist density (rad/m). Positive infinity disables
+        a channel. Hardening ratios H/K are nonnegative and dimensionless.
+
+        Dual lengths in metres default to half the sum of the two adjacent rod segment lengths.
+        Supply lengths for active channels on custom joints without unambiguous capsule geometry.
+        Reconfigure after changing segment lengths. Configure before CUDA graph capture and recapture after changes. Check
+        ``cable_plasticity_enabled`` for the native authorization result.
+        """
+        if not self._cable_count:
+            raise ValueError("Cable plasticity requires at least one ROD joint.")
+        stream = wp.get_stream(self.device)
+        if stream.is_capturing:
+            raise RuntimeError("Configure cable plasticity outside CUDA graph capture.")
+        material = CablePlasticity.create(
+            self.model, self._cable_joints,
+            bend_yield=bend_yield, twist_yield=twist_yield,
+            bend_hardening=bend_hardening, twist_hardening=twist_hardening,
+            bend_length=bend_length, twist_length=twist_length,
+        )
+        if material is None:
+            self.disable_cable_plasticity()
+            return
+        # Native setup reads material data back on the host without taking a Warp stream.
+        wp.synchronize_stream(stream)
+        with wp.ScopedDevice(self.device):
+            self._bind_cable_plasticity(material)
+
+    def _bind_cable_plasticity(self, material: CablePlasticity) -> None:
+        # Cable models use distinct rows for every world, so material and history counts coincide.
+        self._native_solver.set_cable_plasticity(
+            lengths=self._as_span(material.lengths, self._cable_count, expected_dtype=wp.vec2),
+            thresholds=self._as_span(material.thresholds, self._cable_count, expected_dtype=wp.vec2),
+            hardening=self._as_span(material.hardening, self._cable_count, expected_dtype=wp.vec2),
+            strain=self._as_span(material.strain, self._cable_count, expected_dtype=wp.vec3),
+            accumulated=self._as_span(material.accumulated, self._cable_count, expected_dtype=wp.vec2),
+            elastic_twist=self._as_span(material.elastic_twist, self._cable_count, expected_dtype=wp.float32),
+        )
+        self._cable_plasticity = material if self._native_solver.cable_plasticity_enabled else None
+
+    @property
+    def cable_plasticity_enabled(self) -> bool:
+        """Whether the native solver has an authorized cable plasticity binding."""
+        return self._native_solver.cable_plasticity_enabled
+
+    @property
+    def cable_plastic_strain(self) -> wp.array | None:
+        """Live permanent bend X/Y and twist Z per metre in ROD joint order, or None when unconfigured."""
+        if self._cable_plasticity is None or not self.cable_plasticity_enabled:
+            return None
+        return self._cable_plasticity.strain
+
+    def reset_cable_plasticity(self) -> None:
+        """Clear plastic strain, hardening and twist history without moving the bodies."""
+        with wp.ScopedDevice(self.device):
+            self._native_solver.reset_cable_plasticity(wp.get_stream(self.device))
+
+    def disable_cable_plasticity(self) -> None:
+        """Detach plasticity and discard its history. Recapture CUDA graphs before replay."""
+        stream = wp.get_stream(self.device)
+        if stream.is_capturing:
+            raise RuntimeError("Disable cable plasticity outside CUDA graph capture.")
+        wp.synchronize_stream(stream)
+        with wp.ScopedDevice(self.device):
+            self._native_solver.set_cable_plasticity()
+        self._cable_plasticity = None
 
     def prepare_contacts(self, contacts: Any | None) -> None:
         """Reserve native hard-contact storage for a collision buffer before capture.
@@ -3975,7 +4057,13 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
         # building the fixed PD matrix, so all preceding Warp work must finish.
         self._wp.synchronize_device(self.device)
         with wp.ScopedDevice(self.device):
+            # A session change can detach native views. Never revive a detached material on a model refresh.
+            if self._cable_plasticity is not None and not self.cable_plasticity_enabled:
+                self._cable_plasticity = None
             self._native_solver.initialize(self._synreal_model)
+            if self._cable_plasticity is not None:
+                # Reinitializing native model views detaches the material but must not erase load history.
+                self._bind_cable_plasticity(self._cable_plasticity)
             # Examples capture their first substep. Allocate history before
             # capture instead of issuing cudaMalloc inside the graph.
             self._reserve_rigid_contact_capacity(int(getattr(self.model, "rigid_contact_max", 0) or 0))
@@ -4093,7 +4181,7 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
         )
 
     def reset(self, state: Any, world_mask: Any | None = None, flags: Any | None = None) -> None:
-        """Restore selected state fields and rebaseline cable hysteresis.
+        """Restore selected state fields, clear cable plasticity history and rebaseline hysteresis.
 
         ``flags=None`` copies body and particle poses/velocities from model defaults;
         ``flags=0`` preserves public state. Cable stress and increments are cleared
@@ -4170,10 +4258,12 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
             )
             # Cable models retain unique rows per actual Newton world. The mask
             # is produced on-device so selected resets remain graph-capturable.
-            self._native_solver.reset_cable_penalty_state(
-                self._wp.get_stream(self.device),
-                self._as_span(self._cable_penalty_reset_mask, self._cable_count, expected_dtype=wp.int32),
-            )
+            stream = self._wp.get_stream(self.device)
+            mask = self._as_span(self._cable_penalty_reset_mask, self._cable_count, expected_dtype=wp.int32)
+            with wp.ScopedDevice(self.device):
+                self._native_solver.reset_cable_penalty_state(stream, mask)
+                if self._cable_plasticity is not None:
+                    self._native_solver.reset_cable_plasticity(stream, mask)
 
     def coupling_notify_input_state_update(
         self, state: Any, flags: Any, *, iteration_restart: bool = False, dt: float = 0.0

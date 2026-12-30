@@ -10,7 +10,8 @@
 - Added optional Style3D cloth warm starts, per-substep velocity retention and smoothed soft contact friction.
 - Added cable simulation to `NEWTON` and `PD_NEWTON` with stretch, shear, bending, twist, and Dahl hysteresis.
   The [cable examples](examples/cable/) cover buckling, coiling, branching, and robotic manipulation.
-- Added cable bending and torsional plasticity through `Solver.set_cable_plasticity()`, including in prebuilt extensions.
+- Added cable bending and torsional plasticity through `NewtonSolver.configure_cable_plasticity()` and
+  `Solver.set_cable_plasticity()`. The Newton adapter manages material buffers and per-world plastic history.
   Without the `CablePlasticity` permission, the solver warns and uses elastic cables.
 - Added joint limits that act independently of motor effort limits.
 - Enabled selective resets with `solver.reset(state, world_mask=...)` and selective body synchronization with

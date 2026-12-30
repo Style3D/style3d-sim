@@ -9,7 +9,11 @@ allocation alive for as long as native code may access it.
 from __future__ import annotations
 import collections.abc
 import typing
-__all__: list[str] = ['AffineBodyRigidityModel', 'Config', 'Contact', 'Control', 'InertiaMode', 'JointConstraintMode', 'LogLevel', 'Model', 'NonlinearSolver', 'Solver', 'Span', 'State', 'deactive', 'is_logged_in', 'login', 'logout', 'set_log_callback']
+__all__: list[str] = [
+    'AffineBodyRigidityModel', 'Config', 'Contact', 'Control', 'InertiaMode', 'JointConstraintMode', 'LogLevel',
+    'Model', 'NonlinearSolver', 'Solver', 'Span', 'State', 'deactive', 'has_ability', 'is_logged_in', 'login', 'logout',
+    'set_log_callback',
+]
 class AffineBodyRigidityModel:
     """
     Members:
@@ -2113,9 +2117,25 @@ class Solver:
         """
         Restore selected cable penalties to their initial floors; an empty mask resets all cables.
         """
+    def reset_cable_plasticity(self, stream: typing.Any = None, mask: Span = ...) -> None:
+        """Clear selected plastic strains, hardening and twist branches. An empty mask selects all states."""
     def reset_joint_drive_state(self, stream: typing.Any = None, mask: Span = ...) -> None:
         """
         Reset persistent joint-coordinate branches after an external state reset.
+        """
+    def set_cable_plasticity(
+        self,
+        lengths: Span = ...,
+        thresholds: Span = ...,
+        hardening: Span = ...,
+        strain: Span = ...,
+        accumulated: Span = ...,
+        elastic_twist: Span = ...,
+    ) -> None:
+        """Bind per-cable Vec2f materials and per-state Vec3f, Vec2f, float history.
+
+        Keep the device allocations alive across steps. Empty views disable plasticity.
+        Without CablePlasticity permission, the solver warns and uses elastic cables.
         """
     @typing.overload
     def step(self, state_in: State, state_out: State, dt: typing.SupportsFloat | typing.SupportsIndex, stream: typing.Any = None) -> None:
@@ -2144,6 +2164,9 @@ class Solver:
         initialize() must be called before this method. All referenced device
         allocations must remain valid until the solver work finishes.
         """
+    @property
+    def cable_plasticity_enabled(self) -> bool:
+        """Whether cable plasticity is currently authorized and bound."""
     @property
     def config(self) -> Config:
         """
@@ -2229,6 +2252,8 @@ def deactive() -> bool:
     """
     Deactivate the remote authentication session.
     """
+def has_ability(name: str) -> bool:
+    """Check whether the session grants a named ability such as CablePlasticity."""
 def is_logged_in() -> bool:
     """
     Return whether the session is authenticated.

@@ -203,6 +203,20 @@ The basic-shapes example demonstrates the Newton adapter with SynReal:
 uv run python examples/example_basic_shapes.py --solver synreal
 ```
 
+### Newton 1.7.0 cloth examples
+
+Run the installed Newton examples on CUDA with `style3d_sim.NewtonSolver` handling the cloth.
+Newton still builds the scene, drives the H1 robot and runs the viewer.
+
+```bash
+uv run -m style3d_sim.examples cloth_hanging --solver style3d
+uv run -m style3d_sim.examples cloth_style3d
+uv run -m style3d_sim.examples cloth_h1
+```
+
+Replace `style3d_sim.examples` with `newton.examples` to run the original solver with the same arguments.
+The launcher only replaces `SolverStyle3D` during the run. Omitting `--solver style3d` on `cloth_hanging` keeps its VBD default.
+
 ### Particle and material examples
 
 ```bash

@@ -262,7 +262,7 @@ def test_vbd_predictor_matches_upstream_on_cpu(angular_velocity, torque):
         _predict_affine_body_inertia, dim=1,
         inputs=[
             body_pose, body_velocity, body_wrench, ids, com, mass, inertia_wp, fixed,
-            None, ids, wp.zeros(1, dtype=wp.vec3, device="cpu"), VBD_SEMI_IMPLICIT, dt,
+            None, ids, wp.zeros(1, dtype=wp.vec3, device="cpu"), None, VBD_SEMI_IMPLICIT, dt,
         ],
         outputs=[predicted, predicted_velocity], device="cpu",
     )

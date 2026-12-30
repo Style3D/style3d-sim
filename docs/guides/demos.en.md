@@ -30,6 +30,22 @@ uv run python examples/example_rrabd_joints.py --viewer null --num-frames 300 --
 With environment credentials, `--login` is unnecessary; RRABD's `--login` forces its own interactive login flow.
 `--viewer null` closes the graphical path but still needs a GPU and authentication.
 
+## Run Newton 1.7.0 cloth examples
+
+`style3d_sim.examples` runs the installed Newton examples. During the run, it replaces `SolverStyle3D`
+with a cloth adapter based on `style3d_sim.NewtonSolver`. Newton retains the scene, collision pipeline, H1 motion and viewer.
+
+```bash
+uv run -m style3d_sim.examples cloth_hanging --solver style3d
+uv run -m style3d_sim.examples cloth_style3d
+uv run -m style3d_sim.examples cloth_h1
+```
+
+Replace `style3d_sim.examples` with `newton.examples` to run the original solver with the same arguments.
+Without `--solver style3d`, `cloth_hanging` still defaults to VBD. The other two examples download Newton assets on first use.
+Contact handling differs between solvers, so cloth trajectories can differ.
+Append `--viewer null --num-frames 32 --test` for a headless check.
+
 ## G1 Jelly Drop
 
 ![G1 Jelly Drop](../images/g1_jelly_drop_demo.png){ width="640" }

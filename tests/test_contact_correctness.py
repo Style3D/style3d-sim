@@ -434,7 +434,8 @@ def test_friction_gain_is_independent_of_normal_damping(contact_kind, method):
 
 
 @pytest.mark.parametrize("full_surface", (False, True))
-def test_cloth_friction_transfers_momentum_to_dynamic_rigid_body(full_surface):
+@pytest.mark.parametrize("soft_epsilon", (0.0, 0.01))
+def test_cloth_friction_transfers_momentum_to_dynamic_rigid_body(full_surface, soft_epsilon):
     from newton.solvers import style3d
 
     builder = ModelBuilder(up_axis=newton.Axis.Z, gravity=wp.vec3(0.0))
@@ -451,6 +452,9 @@ def test_cloth_friction_transfers_momentum_to_dynamic_rigid_body(full_surface):
     )
     cfg = builder.default_shape_cfg.copy()
     cfg.density, cfg.ke, cfg.kd, cfg.kf, cfg.mu = 0.0, 1.0e4, 0.0, 1000.0, 1.0
+    if soft_epsilon:
+        # Style3D uses the particle friction coefficient even when the rigid material is frictionless.
+        cfg.mu = 0.0
     builder.add_shape_box(body, hx=0.3, hy=0.3, hz=0.2, cfg=cfg)
 
     def configure(model):
@@ -462,6 +466,7 @@ def test_cloth_friction_transfers_momentum_to_dynamic_rigid_body(full_surface):
     def configure_solver(solver):
         solver.config.nonlinear_solver = NonlinearSolver.NEWTON
         solver.config.enable_collision_hessian_non_diagonal = True
+        solver.config.soft_contact_friction_epsilon = soft_epsilon
         solver.config.nonlinear_iterations = 20
         solver.config.linear_iterations = 30
 

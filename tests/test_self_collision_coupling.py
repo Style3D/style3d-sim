@@ -88,8 +88,9 @@ class ContactScene:
     def __init__(
         self, kind: str, full_hessian: bool, method: s3d.NonlinearSolver, world_count: int = 1, rotated: bool = False,
         fixed_indices: tuple[int, ...] = (), fixed_by_flags: bool = False,
+        case: ContactCase | None = None,
     ) -> None:
-        self.case = _case(kind)
+        self.case = case if case is not None else _case(kind)
         if rotated:
             rotation = np.asarray(((0.36, -0.8, 0.48), (0.48, 0.6, 0.64), (-0.8, 0.0, 0.6)))
             self.case.positions = self.case.positions @ rotation.T
@@ -236,6 +237,39 @@ def test_self_contact_coupling_preserves_fixed_particles(
     result = scene.position_out.numpy()
     np.testing.assert_allclose(result, _expected(scene.case, True), atol=2.0e-6, rtol=0.0)
     np.testing.assert_array_equal(result[list(fixed_indices)], scene.initial[list(fixed_indices)])
+
+
+def test_capped_particle_query_refits_and_keeps_leaf_order_on_replay() -> None:
+    # The leftmost particle overlaps 32 fixed neighbors. Sorting their centers along x makes
+    # the retained 31 leaves predictable, even when one subtree is pruned on a later refit.
+    positions = np.zeros((33, 3))
+    positions[1:, 0] = np.linspace(0.04, 0.18, 32)
+    weights = np.zeros(len(positions))
+    weights[0] = -1.0
+    case = ContactCase(
+        positions=positions,
+        masses=np.ones(len(positions)),
+        weights=weights,
+        direction=np.array([1.0, 0.0, 0.0]),
+        correction=0.0,
+        stiffness=31 * FACTOR / DT**2,
+        particles=tuple(range(len(positions))),
+    )
+    scene = ContactScene("particle_pair", True, s3d.NonlinearSolver.NEWTON, fixed_indices=case.particles[1:], case=case)
+    with wp.ScopedCapture(device="cuda:0") as capture:
+        scene.step()
+
+    # The 31 collinear normals reduce to one spring with their summed stiffness
+    # and mean penetration. Moving the final neighbor away cannot affect that sum.
+    for removed in (None, 32, 1, None):
+        case.positions = positions.copy()
+        if removed is not None:
+            case.positions[removed, 0] = 1.0
+        neighbors = np.sort(case.positions[1:, 0])[:31]
+        case.correction = np.mean(0.2 - neighbors)
+        scene.position_in.assign(case.positions.astype(np.float32))
+        wp.capture_launch(capture.graph)
+        np.testing.assert_allclose(scene.position_out.numpy(), _expected(case, True), atol=2.0e-6, rtol=0.0)
 
 
 @pytest.mark.parametrize("kind", CONTACT_KINDS)

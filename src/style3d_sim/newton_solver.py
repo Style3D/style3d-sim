@@ -131,6 +131,7 @@ def _predict_affine_body_inertia(
     hinge_axes: wp.array(dtype=wp.vec3),
     body_world: wp.array(dtype=wp.int32),
     gravity: wp.array(dtype=wp.vec3),
+    body_gravity_scale: wp.array(dtype=wp.float32),
     inertia_mode: int,
     dt: float,
     predicted_body_q: wp.array(dtype=wp.transform),
@@ -161,6 +162,8 @@ def _predict_affine_body_inertia(
             if world < 0:
                 world = gravity.shape[0] - 1
             kick = dt * gravity[world]
+            if body_gravity_scale:
+                kick = kick * body_gravity_scale[body]
             turn = wp.normalize(wp.quat(0.5 * dt * spin * axis, 1.0))
             linear_velocity = wp.quat_rotate(turn, linear_velocity + kick) - kick
     body_angular_velocity = wp.quat_rotate_inv(rotation, angular_velocity)
@@ -1281,32 +1284,7 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
                 np.where(first_shape_bodies < 0, -1, first_shape_bodies + world * newton_bodies_per_world),
             ):
                 return
-        for name in (
-            "shape_type",
-            "shape_transform",
-            "shape_scale",
-            "shape_material_ke",
-            "shape_material_kd",
-            "shape_material_kf",
-            "shape_material_mu",
-            "shape_material_mu_rolling",
-            "shape_material_mu_torsional",
-            "shape_margin",
-        ):
-            values = np.asarray(getattr(self.model, name).numpy())[
-                :replicated_shape_total
-            ]
-            blocks = values.reshape((world_count, shapes_per_world, *values.shape[1:]))
-            if any(not np.array_equal(block, blocks[0]) for block in blocks[1:]):
-                return
-
-        self._shared_world_count = world_count
-        self._shared_counts = {name: int(count) for name, count in local_counts.items()}
-        self._shared_counts["shape_replicated_count"] = shapes_per_world
-        self._shared_counts["shape_count"] = shapes_per_world + global_shape_count
-
-        for native_name, model_name, dtype in (
-            ("shape_bodies", "shape_body", wp.int32),
+        shape_fields = [
             ("shape_types", "shape_type", wp.int32),
             ("shape_transforms", "shape_transform", wp.transform),
             ("shape_scales", "shape_scale", wp.vec3),
@@ -1317,18 +1295,29 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
             ("shape_rolling_frictions", "shape_material_mu_rolling", wp.float32),
             ("shape_torsional_frictions", "shape_material_mu_torsional", wp.float32),
             ("shape_margins", "shape_margin", wp.float32),
-        ):
+        ]
+        if getattr(self.model, "shape_material_friction_mode", None) is not None:
+            shape_fields.append(("shape_friction_modes", "shape_material_friction_mode", wp.int32))
+
+        def compact_shapes(source):
+            # Keep one replica and the global suffix without retaining every world's host storage.
+            return np.concatenate((source[:shapes_per_world], source[replicated_shape_total:]))
+
+        shape_arrays = {"shape_bodies": (compact_shapes(shape_bodies), wp.int32)}
+        for native_name, model_name, dtype in shape_fields:
             source = np.asarray(getattr(self.model, model_name).numpy())
-            compact = (
-                np.concatenate(
-                    (source[:shapes_per_world], source[-global_shape_count:])
-                )
-                if global_shape_count
-                else source[:shapes_per_world]
-            )
-            self._shared_shape_arrays[native_name] = wp.array(
-                compact, dtype=dtype, device=self.model.device
-            )
+            blocks = source[:replicated_shape_total].reshape((world_count, shapes_per_world, *source.shape[1:]))
+            if any(not np.array_equal(block, blocks[0]) for block in blocks[1:]):
+                return
+            shape_arrays[native_name] = (compact_shapes(source), dtype)
+
+        self._shared_world_count = world_count
+        self._shared_counts = {name: int(count) for name, count in local_counts.items()}
+        self._shared_counts["shape_replicated_count"] = shapes_per_world
+        self._shared_counts["shape_count"] = shapes_per_world + global_shape_count
+
+        for native_name, (compact, dtype) in shape_arrays.items():
+            self._shared_shape_arrays[native_name] = wp.array(compact, dtype=dtype, device=self.model.device)
 
     @property
     def synreal_model(self) -> Model:
@@ -3599,6 +3588,11 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
             ):
                 setattr(self._synreal_model, f"cable_{field}", self._as_span(array, self._cable_count, expected_dtype=dtype))
         if affine_body_count:
+            gravity_scale = getattr(self.model, "body_gravity_scale", None)
+            if gravity_scale is not None and hasattr(self._synreal_model, "body_gravity_scales"):
+                self._synreal_model.body_gravity_scales = self._as_span(
+                    gravity_scale, self.model.body_count, expected_dtype=self._wp.float32
+                )
             self._synreal_model.body_masses = self._as_span(
                 self._affine_body_masses, affine_body_count, expected_dtype=self._wp.float32
             )
@@ -3869,6 +3863,13 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
                 shape_count,
                 expected_dtype=self._wp.float32,
             )
+            friction_modes = self._shared_shape_arrays.get(
+                "shape_friction_modes", getattr(self.model, "shape_material_friction_mode", None)
+            )
+            if friction_modes is not None and hasattr(self._synreal_model, "shape_friction_modes"):
+                self._synreal_model.shape_friction_modes = self._as_span(
+                    friction_modes, shape_count, expected_dtype=self._wp.int32
+                )
             self._synreal_model.shape_rolling_frictions = self._as_span(
                 self._shared_shape_arrays.get("shape_rolling_frictions", self.model.shape_material_mu_rolling),
                 shape_count,
@@ -4226,6 +4227,17 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
             match_index = getattr(contacts, "rigid_contact_match_index", None)
             if match_index is not None:
                 native_contact.match_index = self._as_span(match_index, rigid_capacity, expected_dtype=self._wp.int32)
+            if hasattr(native_contact, "surface_velocity"):
+                # Newton's collision writers use a multiplier for friction and absolute values for ke and kd.
+                for field, source, dtype in (
+                    ("surface_velocity", "rigid_contact_surface_velocity", self._wp.vec3),
+                    ("stiffness", "rigid_contact_stiffness", self._wp.float32),
+                    ("damping", "rigid_contact_damping", self._wp.float32),
+                    ("friction_scale", "rigid_contact_friction", self._wp.float32),
+                ):
+                    values = getattr(contacts, source, None)
+                    if values is not None:
+                        setattr(native_contact, field, self._as_span(values, rigid_capacity, expected_dtype=dtype))
             native_contact.count = self._as_span(
                 contacts.rigid_contact_count, 1, expected_dtype=self._wp.int32
             )
@@ -4488,6 +4500,7 @@ class NewtonSolver(_newton.solvers.SolverBase, CouplingInterface):
                     self._world_hinge_axes if transport_hinges else None,
                     self.model.body_world,
                     self.model.gravity,
+                    getattr(self.model, "body_gravity_scale", None),
                     inertia_mode,
                     dt,
                 ],

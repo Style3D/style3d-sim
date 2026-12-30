@@ -85,6 +85,7 @@ def test_model_fields_round_trip_raw_spans_without_reading_memory() -> None:
         "hinge_rest_angles",
         "hinge_stiffnesses",
         "body_masses",
+        "body_gravity_scales",
         "body_local_transforms",
         "body_inertia_tensors",
         "affine_body_indices",
@@ -109,6 +110,7 @@ def test_model_fields_round_trip_raw_spans_without_reading_memory() -> None:
         "shape_contact_dampings",
         "shape_contact_friction_gains",
         "shape_frictions",
+        "shape_friction_modes",
         "shape_rolling_frictions",
         "shape_torsional_frictions",
         "shape_margins",
@@ -135,6 +137,11 @@ def test_config_exposes_runtime_options() -> None:
     assert config.nonlinear_solver == s3d.NonlinearSolver.NEWTON
     assert config.nonlinear_iterations == 5
     assert config.linear_iterations == 50
+    assert config.warm_start_particles is False
+    assert config.particle_velocity_retention == 1.0
+    assert config.soft_contact_friction_epsilon == 0.0
+    assert config.rigid_contact_damp_separation is True
+    assert config.rigid_contact_friction_iterations == 8
     assert config.enable_collision_hessian_non_diagonal is True
     assert tuple(solver.value for solver in nonlinear_solvers) == (0, 1)
     for solver in nonlinear_solvers:

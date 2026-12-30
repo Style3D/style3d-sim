@@ -33,6 +33,33 @@ solver.config.enable_collision_hessian_non_diagonal = True
 完整的当前绑定属性见 [原生 Config 参考](../reference/native.md#config)。
 属性表只描述已暴露接口，不承诺旧二进制实现了当前源码的所有属性。
 
+## 对照 Newton 的 SolverStyle3D
+
+在支持以下选项的原生版本中，`python -m style3d_sim.examples` 启动的 Newton 1.7 布料示例会自动使用这组设置。
+直接使用 `NewtonSolver` 时，可以在捕获 CUDA 图之前设置同样的参数。
+
+```python
+solver.config.nonlinear_solver = s3d.NonlinearSolver.PD_NEWTON
+solver.config.warm_start_particles = True
+solver.config.particle_velocity_retention = 0.998
+solver.config.soft_contact_friction_epsilon = 0.01
+```
+
+热启动在子步初始位置计算第一次线性化，用 `dt * velocity` 初始化 PCG。
+每个子步保留 99.8% 的粒子速度，仿射刚体不受此项影响。直接创建求解器时，默认关闭热启动并保留全部速度。
+正的软接触平滑速度（m/s）启用 Style3D 的接触模型。它直接使用粒子材质，只对压缩过程施加阻尼，
+并以弹性法向力计算摩擦上限。默认值 0 保留混合材质和临界阻尼上限。
+
+刚体罚函数接触按两侧刚度、阻尼和切向增益的算术平均值求解，摩擦系数取几何平均值。
+接触行可覆盖刚度和阻尼、缩放摩擦系数。表面相对速度只影响切向滑动。
+若要与 Newton 一样只在靠近时施加阻尼，设置 `rigid_contact_damp_separation = False`。
+
+启用接触耦合且 `rigid_contact_friction_epsilon = 0` 时，求解器会校正滑动摩擦对法向载荷变化的响应。
+每个世界独立判断是否接受校正。`rigid_contact_friction_iterations` 默认是 8，不超过 `linear_iterations`。
+校正需要额外的计算和内核调度，设为 0 可关闭。硬接触不使用此项校正。
+堆叠刚体滑动时，如果质心速度衰减过快，可先试 `affine_body_block_preconditioner = True`。
+它会联合处理每个刚体的平移和转动。若误差仍大，再增加校正次数，最多可设为 `linear_iterations`。
+
 ## 刚体与关节约束模式
 
 | 类型 | 可选项 |

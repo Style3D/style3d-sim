@@ -2905,8 +2905,7 @@ def test_affine_body_rigidity_models_preserve_fixed_body_during_contact(
     assert final_free_position[0] > initial_free_position[0] + 1.0e-6
 
 
-@pytest.mark.skipif(not wp.is_cuda_available(), reason="NewtonSolver requires CUDA")
-def test_sphere_surface_contact_normal_force_has_no_radial_torque() -> None:
+def _sphere_surface_contact_model(friction: float, extra_particles: int = 0) -> tuple[newton.Model, int, int]:
     builder = ModelBuilder(up_axis=newton.Axis.Z, gravity=wp.vec3(0.0))
     for position in (
         (0.49, 0.04, -0.01),
@@ -2914,6 +2913,14 @@ def test_sphere_surface_contact_normal_force_has_no_radial_torque() -> None:
         (0.49, 0.07, 0.0),
     ):
         builder.add_particle(pos=position, vel=wp.vec3(0.0), mass=100.0, radius=0.02)
+    if extra_particles:
+        # Exercise the padded affine scatter on a large surface without introducing more active contacts.
+        builder.add_particles(
+            pos=[wp.vec3(4.0)] * extra_particles,
+            vel=[wp.vec3(0.0)] * extra_particles,
+            mass=[0.0] * extra_particles,
+            radius=[0.02] * extra_particles,
+        )
     body = builder.add_body(
         mass=1.0,
         inertia=wp.mat33(0.1, 0.0, 0.0, 0.0, 0.1, 0.0, 0.0, 0.0, 0.1),
@@ -2921,12 +2928,18 @@ def test_sphere_surface_contact_normal_force_has_no_radial_torque() -> None:
     )
     builder.default_shape_cfg.ke = 1.0e4
     builder.default_shape_cfg.kd = 0.0
-    builder.default_shape_cfg.mu = 0.0
+    builder.default_shape_cfg.mu = friction
     shape = builder.add_shape_sphere(body, radius=0.5)
     model = builder.finalize(device="cuda:0")
     model.soft_contact_ke = 1.0e4
     model.soft_contact_kd = 0.0
-    model.soft_contact_mu = 0.0
+    model.soft_contact_mu = friction
+    return model, body, shape
+
+
+@pytest.mark.skipif(not wp.is_cuda_available(), reason="NewtonSolver requires CUDA")
+def test_sphere_surface_contact_normal_force_has_no_radial_torque() -> None:
+    model, body, shape = _sphere_surface_contact_model(friction=0.0)
     state_in = model.state()
     state_out = model.state()
     solver = NewtonSolver(model)
@@ -2954,6 +2967,60 @@ def test_sphere_surface_contact_normal_force_has_no_radial_torque() -> None:
     body_velocity = state_out.body_qd.numpy()[body]
     assert np.linalg.norm(body_velocity[:3]) > 1.0e-3
     assert np.linalg.norm(body_velocity[3:]) < 5.0e-5
+
+
+@pytest.mark.skipif(not wp.is_cuda_available(), reason="NewtonSolver requires CUDA")
+@pytest.mark.parametrize("nonlinear_solver", NONLINEAR_SOLVERS)
+@pytest.mark.parametrize("extra_particles", (0, 8192), ids=("direct", "padded"))
+def test_surface_contact_tangent_replays_across_cache_boundary(
+    nonlinear_solver: s3d.NonlinearSolver, extra_particles: int
+) -> None:
+    model, body, shape = _sphere_surface_contact_model(friction=0.5, extra_particles=extra_particles)
+    solver = NewtonSolver(model)
+    solver.config.nonlinear_solver = nonlinear_solver
+    solver.config.nonlinear_iterations = 3
+    capacity = extra_particles + 64
+    contacts = newton.CollisionPipeline(
+        model, soft_contact_max=capacity, enable_rigid_soft_full_surface_contact=True
+    ).contacts()
+    contacts.soft_contact_shape.fill_(shape)
+    contacts.soft_contact_barycentric.fill_(wp.vec3(0.2, 0.3, 0.5))
+    contacts.soft_contact_normal.fill_(wp.vec3(1.0, 0.0, 0.0))
+    initial, state, result = model.state(), model.state(), model.state()
+    initial.body_qd.fill_(wp.spatial_vector(0.0, 0.0, 1.0, 0.0, 0.0, 0.0))
+    solver.sync_affine_body_state(initial)
+    with wp.ScopedCapture(device=model.device) as capture:
+        state.assign(initial)
+        solver.step(state, result, None, contacts, 0.01)
+
+    def snapshot() -> np.ndarray:
+        arrays = (result.particle_q, result.particle_qd, result.body_q, result.body_qd)
+        return np.concatenate([x.numpy().ravel() for x in arrays]).view(np.uint32)
+
+    # Move a single triangle contact between the cached prefix and the recomputed tail.
+    # Invalid rows let us change the live count without adding competing atomic updates.
+    def replay(count: int, slot: int | None = None) -> np.ndarray:
+        indices = np.full((capacity, 3), -1, dtype=np.int32)
+        if slot is not None:
+            indices[slot] = (0, 1, 2)
+        contacts.soft_contact_indices.assign(indices)
+        contacts.soft_contact_count.fill_(count)
+        wp.capture_launch(capture.graph)
+        return snapshot()
+
+    free = replay(0)
+    cached = replay(1, 0)
+    assert np.linalg.norm(result.body_qd.numpy()[body, 3:]) > 1.0e-3
+    np.testing.assert_array_equal(replay(capacity, capacity - 1), cached)
+    np.testing.assert_array_equal(replay(1), free)
+    np.testing.assert_array_equal(replay(1, 0), cached)
+
+    if extra_particles:
+        # Expose just the live row to force direct atomic writes on the very same model.
+        contacts.soft_contact_max = 1
+        state.assign(initial)
+        solver.step(state, result, None, contacts, 0.01)
+        np.testing.assert_array_equal(snapshot(), cached)
 
 
 @pytest.mark.skipif(not wp.is_cuda_available(), reason="NewtonSolver requires CUDA")
@@ -3565,6 +3632,59 @@ def test_newton_solver_shares_replicated_cloth_rigid_model_data(
 
 
 @pytest.mark.skipif(not wp.is_cuda_available(), reason="NewtonSolver requires CUDA")
+def test_replicated_cloth_rebuilds_independent_hessians_across_warps() -> None:
+    from newton.solvers import style3d
+
+    # Six rows per world place a shared edge across a warp boundary and leave a partial final warp.
+    worlds = 11
+    scene = newton.ModelBuilder(gravity=wp.vec3(0.0))
+    builder = newton.ModelBuilder(gravity=wp.vec3(0.0))
+    for target in (scene, builder):
+        newton.solvers.SolverStyle3D.register_custom_attributes(target)
+    style3d.add_cloth_grid(
+        scene,
+        pos=wp.vec3(0.0),
+        rot=wp.quat_identity(),
+        dim_x=2,
+        dim_y=1,
+        cell_x=0.2,
+        cell_y=0.2,
+        vel=wp.vec3(0.0),
+        mass=0.1,
+        tri_aniso_ke=wp.vec3(2100.0, 1300.0, 700.0),
+        edge_aniso_ke=wp.vec3(2.0e-5),
+    )
+    builder.replicate(scene, worlds)
+    model = builder.finalize(device="cuda:0")
+    solver = NewtonSolver(model)
+    solver.config.nonlinear_solver = s3d.NonlinearSolver.NEWTON
+    solver.config.nonlinear_iterations = 2
+    solver.config.linear_iterations = 12
+    solver.config.enable_self_collision = False
+    assert solver.synreal_model.particle_count == 6
+    assert solver.synreal_model.world_count == worlds
+
+    initial, state, result = model.state(), model.state(), model.state()
+    with wp.ScopedCapture(device=model.device) as capture:
+        state.assign(initial)
+        solver.step(state, result, None, None, 0.01)
+
+    def replay(positions: np.ndarray) -> np.ndarray:
+        initial.particle_q.assign(positions.reshape(-1, 3))
+        wp.capture_launch(capture.graph)
+        return result.particle_qd.numpy().reshape(worlds, 6, 3).copy()
+
+    positions = initial.particle_q.numpy().reshape(worlds, 6, 3).copy()
+    positions[:, 1, 0] += np.linspace(-0.04, 0.04, worlds)
+    positions[:, 4, 2] += np.linspace(0.01, 0.06, worlds)
+    velocity = replay(positions)
+    assert np.linalg.norm(velocity[0] - velocity[-1]) > 0.1
+    # Moving a deformation to a different slice must move its response with it.
+    np.testing.assert_allclose(replay(np.roll(positions, 3, axis=0)), np.roll(velocity, 3, axis=0), atol=2.0e-5)
+    np.testing.assert_allclose(replay(positions), velocity, atol=2.0e-5)
+
+
+@pytest.mark.skipif(not wp.is_cuda_available(), reason="NewtonSolver requires CUDA")
 def test_newton_solver_applies_affine_body_wrench() -> None:
     mass = 2.0
     inertia = np.diag((5.0, 6.0, 7.0)).astype(np.float32)
@@ -3614,6 +3734,33 @@ def test_newton_solver_adds_rigid_body_proxies() -> None:
 
     assert solver is not None
     assert model.synreal_affine_body_ids.numpy().tolist() == [0]
+
+
+@pytest.mark.skipif(not wp.is_cuda_available(), reason="NewtonSolver requires CUDA")
+def test_replicated_bodies_read_independent_gravity_scales_on_replay() -> None:
+    scene = ModelBuilder(gravity=-10.0)
+    scene.add_body(mass=1.0, inertia=wp.mat33(np.eye(3) * 0.1))
+    builder = ModelBuilder(gravity=-10.0)
+    builder.replicate(scene, 3)
+    model = builder.finalize(device="cuda:0")
+    if getattr(model, "body_gravity_scale", None) is None:
+        # Older Newton releases do not allocate the optional body attribute.
+        object.__setattr__(model, "body_gravity_scale", wp.ones(3, dtype=wp.float32, device=model.device))
+    solver = NewtonSolver(model)
+    assert solver.synreal_model.body_count == 1
+    assert solver.synreal_model.world_count == 3
+    solver.config.particle_velocity_retention = 0.0
+    solver.config.warm_start_particles = True
+    initial, start, end = model.state(), model.state(), model.state()
+    with wp.ScopedCapture(device=model.device) as capture:
+        start.assign(initial)
+        solver.step(start, end, None, None, 0.01)
+    for scales in ([0.0, 0.5, -1.0], [1.0, 0.0, 2.0]):
+        model.body_gravity_scale.assign(np.asarray(scales, dtype=np.float32))
+        wp.capture_launch(capture.graph)
+        expected = np.zeros((3, 6))
+        expected[:, 2] = -0.1 * np.array(scales)
+        np.testing.assert_allclose(end.body_qd.numpy(), expected, atol=1.0e-6)
 
 
 @pytest.mark.skipif(not wp.is_cuda_available(), reason="NewtonSolver requires CUDA")

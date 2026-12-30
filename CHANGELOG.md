@@ -4,9 +4,14 @@
 
 ### Added
 
+- Added `python -m style3d_sim.examples` to run Newton 1.7 cloth examples with `style3d_sim.NewtonSolver`.
+  See the [cloth example commands](README.md#newton-170-cloth-examples) for `cloth_hanging`, `cloth_style3d` and `cloth_h1`.
+- Added per-body gravity scaling, per-contact material overrides, surface velocities and shape friction modes.
+- Added optional Style3D cloth warm starts, per-substep velocity retention and smoothed soft contact friction.
 - Added cable simulation to `NEWTON` and `PD_NEWTON` with stretch, shear, bending, twist, and Dahl hysteresis.
   The [cable examples](examples/cable/) cover buckling, coiling, branching, and robotic manipulation.
-- Added bending and torsional plasticity to native source builds only. This requires the `CablePlasticity` permission.
+- Added cable bending and torsional plasticity through `Solver.set_cable_plasticity()`, including in prebuilt extensions.
+  Without the `CablePlasticity` permission, the solver warns and uses elastic cables.
 - Added joint limits that act independently of motor effort limits.
 - Enabled selective resets with `solver.reset(state, world_mask=...)` and selective body synchronization with
   `solver.sync_affine_body_state(state, body_mask=...)`.
@@ -20,14 +25,25 @@
 
 ### Changed
 
+- Updated the prebuilt extensions for Python 3.11 and 3.12 on Windows and Linux to match `synreal-solver` at `fe895bc`.
+- Authenticated builds now require the SynReal Sim `Basic` permission and a verified online session to run solver steps.
+- Matched Newton's rigid penalty contact material mixing and added an option for closing-only damping.
 - Raised the minimum Newton version from 1.5.0 to 1.7.0. The `examples` extra no longer lists PyTorch as a direct dependency.
 - Made revolute and prismatic drives fully implicit and clamped position targets to joint limits.
 - Updated hinge alignment to use transverse inertia and balanced slider stops to avoid spurious rotation under centered loads.
 - Simplified CMake installation, linked the CUDA runtime statically, and restored the default uv cache location.
 - Updated the native solver submodule URL. Existing source checkouts can run `git submodule sync -- synreal-solver`.
 
+### Performance
+
+- Reduced PCG matrix storage by sharing symmetric off-diagonal blocks in a warp-sliced ELL layout.
+- Reused surface contact tangents across PCG iterations and expanded the cache for rolling and torsional friction.
+  When contacts exceed the angular friction cache, only the excess rows are recomputed.
+- Tuned CUDA block sizes for self-collision and tetrahedral tangent products.
+
 ### Fixed
 
+- Reduced excessive braking on stiff sliding contacts by correcting for changes in the normal load per world.
 - Prevented simulations from affecting each other's PCG updates by computing coefficients independently for each world.
 - Reduced artificial damping in pendulum motion and limited soft contact damping to the compressed part of an impact step.
 - Fixed Linux builds on Ubuntu 24.04 and compilation errors with CUDA 12.5 and later.

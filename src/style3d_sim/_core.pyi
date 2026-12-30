@@ -242,6 +242,14 @@ class Config:
     def nonlinear_solver(self, arg0: NonlinearSolver) -> None:
         ...
     @property
+    def particle_velocity_retention(self) -> float:
+        """
+        Velocity fraction retained per substep for non-affine particles, in [0, 1].
+        """
+    @particle_velocity_retention.setter
+    def particle_velocity_retention(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
+        ...
+    @property
     def rigid_contact_alpha(self) -> float:
         """
         Hard-contact C0 stabilization in [0, 1].
@@ -258,12 +266,28 @@ class Config:
     def rigid_contact_beta(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
         ...
     @property
+    def rigid_contact_damp_separation(self) -> bool:
+        """
+        Dissipate the release of preloaded penalty contacts. Disable for closing-only Style3D damping.
+        """
+    @rigid_contact_damp_separation.setter
+    def rigid_contact_damp_separation(self, arg0: bool) -> None:
+        ...
+    @property
     def rigid_contact_friction_epsilon(self) -> float:
         """
         VBD-style rigid Coulomb smoothing speed [m/s]; zero preserves the native secant law.
         """
     @rigid_contact_friction_epsilon.setter
     def rigid_contact_friction_epsilon(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
+        ...
+    @property
+    def rigid_contact_friction_iterations(self) -> int:
+        """
+        Additional PCG iterations for sliding friction, capped by linear_iterations. Zero disables correction.
+        """
+    @rigid_contact_friction_iterations.setter
+    def rigid_contact_friction_iterations(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
         ...
     @property
     def rigid_contact_gamma(self) -> float:
@@ -354,6 +378,22 @@ class Config:
     def self_collision_vertex_face_stiffness(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
         ...
     @property
+    def soft_contact_friction_epsilon(self) -> float:
+        """
+        Positive speeds [m/s] select Style3D deformable contact. Zero keeps the mixed-material law.
+        """
+    @soft_contact_friction_epsilon.setter
+    def soft_contact_friction_epsilon(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
+        ...
+    @property
+    def warm_start_particles(self) -> bool:
+        """
+        Linearize particles at their input position and seed the first PCG solve with dt * velocity.
+        """
+    @warm_start_particles.setter
+    def warm_start_particles(self, arg0: bool) -> None:
+        ...
+    @property
     def wind_velocity(self) -> tuple[float, float, float]:
         """
         Ambient air velocity as a world-coordinate (x, y, z) tuple in m/s.
@@ -385,6 +425,22 @@ class Contact:
         """
     @count.setter
     def count(self, arg1: Span) -> None:
+        ...
+    @property
+    def damping(self) -> Span:
+        """
+        Optional positive normal damping overrides for rigid contacts.
+        """
+    @damping.setter
+    def damping(self, arg1: Span) -> None:
+        ...
+    @property
+    def friction_scale(self) -> Span:
+        """
+        Optional positive multipliers of the rigid pair sliding friction coefficient.
+        """
+    @friction_scale.setter
+    def friction_scale(self, arg1: Span) -> None:
         ...
     @property
     def history_refresh(self) -> bool:
@@ -561,6 +617,22 @@ class Contact:
         """
     @soft_shape.setter
     def soft_shape(self, arg1: Span) -> None:
+        ...
+    @property
+    def stiffness(self) -> Span:
+        """
+        Optional positive normal stiffness overrides for rigid contacts.
+        """
+    @stiffness.setter
+    def stiffness(self, arg1: Span) -> None:
+        ...
+    @property
+    def surface_velocity(self) -> Span:
+        """
+        Optional world-space velocity of surface 1 relative to surface 0 for rigid friction.
+        """
+    @surface_velocity.setter
+    def surface_velocity(self, arg1: Span) -> None:
         ...
 class Control:
     """
@@ -877,6 +949,14 @@ class Model:
         """
     @body_distance_constraint_weights1.setter
     def body_distance_constraint_weights1(self, arg1: Span) -> None:
+        ...
+    @property
+    def body_gravity_scales(self) -> Span:
+        """
+        Optional per-body gravity scales in Newton body order, including all replicated worlds.
+        """
+    @body_gravity_scales.setter
+    def body_gravity_scales(self, arg1: Span) -> None:
         ...
     @property
     def body_inertia_tensors(self) -> Span:
@@ -1725,6 +1805,14 @@ class Model:
         """
     @shape_count.setter
     def shape_count(self, arg0: typing.SupportsInt | typing.SupportsIndex) -> None:
+        ...
+    @property
+    def shape_friction_modes(self) -> Span:
+        """
+        Optional Newton friction bits per shape (sliding 1, torsion 2, rolling 4).
+        """
+    @shape_friction_modes.setter
+    def shape_friction_modes(self, arg1: Span) -> None:
         ...
     @property
     def shape_frictions(self) -> Span:

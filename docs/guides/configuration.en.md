@@ -34,6 +34,35 @@ each scene still needs stability and performance checks.
 See [Native Config](../reference/native.en.md#config) for all current binding properties.
 An older binary may expose fewer properties than the current source.
 
+## Matching Newton's SolverStyle3D
+
+With a native build that exposes these settings, `python -m style3d_sim.examples` applies them to Newton 1.7
+Style3D cloth examples. To use the same settings with `NewtonSolver`, set them before CUDA graph capture.
+
+```python
+solver.config.nonlinear_solver = s3d.NonlinearSolver.PD_NEWTON
+solver.config.warm_start_particles = True
+solver.config.particle_velocity_retention = 0.998
+solver.config.soft_contact_friction_epsilon = 0.01
+```
+
+Warm starting linearizes at the input positions and seeds PCG with `dt * velocity`. Each substep retains 99.8%
+of the non-affine particle velocity. Direct solver instances default to no warm start and full velocity retention.
+A positive soft contact smoothing speed (m/s) selects the Style3D law. It uses the particle material directly,
+damps only compression and uses elastic normal force for the friction limit. The default of zero keeps mixed
+materials and the critical damping cap.
+
+Rigid penalty contacts average stiffness, damping and tangential gain and use the geometric mean of friction
+coefficients. Each row can override stiffness and damping and scale friction. Relative surface velocity only
+affects tangential slip. Set `rigid_contact_damp_separation = False` to match Newton's closing-only damping.
+
+With contact coupling enabled and `rigid_contact_friction_epsilon = 0`, the solver corrects sliding friction
+for changes in normal load. Each world accepts or rejects its own update. `rigid_contact_friction_iterations`
+defaults to 8 and is capped by `linear_iterations`. Set it to 0 to avoid extra computation and kernel launches.
+Hard contacts skip this correction.
+If a sliding stack loses speed too quickly, try `affine_body_block_preconditioner = True` to treat each
+body's translation and rotation together. If needed, increase the correction budget up to `linear_iterations`.
+
 ## Rigid Body and Joint Modes
 
 | Type | Options |

@@ -30,6 +30,21 @@ uv run python examples/example_rrabd_joints.py --viewer null --num-frames 300 --
 有环境变量凭据时无需加 `--login`；RRABD 的 `--login` 会强制进入该示例自己的交互登录流程。
 `--viewer null` 只关闭图形窗口，仍需要 GPU，并且不会自动禁用登录。
 
+## 运行 Newton 1.7.0 的布料示例
+
+`style3d_sim.examples` 直接运行已安装的 Newton 示例，只在运行期间将 `SolverStyle3D` 替换为基于
+`style3d_sim.NewtonSolver` 的布料求解器。场景、碰撞检测、H1 机器人的运动和可视化仍由 Newton 负责。
+
+```bash
+uv run -m style3d_sim.examples cloth_hanging --solver style3d
+uv run -m style3d_sim.examples cloth_style3d
+uv run -m style3d_sim.examples cloth_h1
+```
+
+将命令中的 `style3d_sim.examples` 换成 `newton.examples`，即可用相同参数运行原版。
+`cloth_hanging` 省略 `--solver style3d` 时仍使用默认的 VBD。后两个示例会在首次运行时下载 Newton 资产。
+两种求解器的接触处理有差异，布料轨迹可能不同。无窗口验证可在命令末尾加 `--viewer null --num-frames 32 --test`。
+
 ## G1 Jelly Drop
 
 ![G1 Jelly Drop](../images/g1_jelly_drop_demo.png){ width="640" }

@@ -4,6 +4,8 @@
 
 ### Added
 
+- Added a bilingual documentation selector with one entry per minor version and a development site for `main`.
+  Release drafts include a `docs.zip` archive for GitHub Pages.
 - Added `python -m style3d_sim.examples` to run Newton 1.7 cloth examples with `style3d_sim.NewtonSolver`.
   See the [cloth example commands](README.md#newton-170-cloth-examples) for `cloth_hanging`, `cloth_style3d` and `cloth_h1`.
 - Added per-body gravity scaling, per-contact material overrides, surface velocities and shape friction modes.

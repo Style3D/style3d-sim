@@ -1,0 +1,16 @@
+name: Set up documentation
+description: Install the locked documentation tools and validate the bilingual sources without loading the solver.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - uses: astral-sh/setup-uv@v6
+      with:
+        version: '0.9.2'
+        enable-cache: true
+        cache-dependency-glob: uv.lock
+    - name: Validate documentation and sample syntax
+      shell: bash
+      run: uv run --locked --only-group docs python scripts/check_docs.py

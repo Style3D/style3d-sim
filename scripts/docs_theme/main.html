@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+
+{% block announce %}
+  {% set zh = config.plugins.i18n.current_language == "zh" %}
+  {% if config.extra.release_tag %}
+    {{ "对应发布版本" if zh else "Release" }}
+    <a href="{{ config.repo_url }}/releases/tag/{{ config.extra.release_tag }}">{{ config.extra.release_tag }}</a>
+  {% else %}
+    {{ "开发版文档随 main 更新，部分接口尚未发布。" if zh else
+       "Development docs follow main and may include unreleased APIs." }}
+  {% endif %}
+{% endblock %}

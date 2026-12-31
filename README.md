@@ -1,9 +1,9 @@
 <div align="center">
-  <h1>Style3D Sim 2.0</h1>
+  <h1>Style3D Sim</h1>
   <p>CUDA-accelerated implicit simulation for particles, cloth, deformable bodies, and affine rigid bodies.</p>
   <p>
-    <a href="docs/index.en.md">English Docs</a> &middot;
-    <a href="docs/index.md">中文文档</a> &middot;
+    <a href="https://style3d.github.io/style3d-sim/stable/en/">English Docs</a> &middot;
+    <a href="https://style3d.github.io/style3d-sim/stable/">中文文档</a> &middot;
     <a href="#demo-showcase">Demos</a> &middot;
     <a href="#build-and-install">Build</a> &middot;
     <a href="#authentication">Login</a> &middot;
@@ -20,8 +20,10 @@ documentation, and integration code; it does not contain the native backend sour
 The Python library and type stubs are open source under the [Apache License 2.0](LICENSE).
 See [License](#license) for the separate terms covering native binaries and third-party components.
 
-Read the [English usage documentation](docs/index.en.md) or [中文使用文档](docs/index.md)
-for installation, authentication, simulation tutorials, and API references.
+The documentation opens on the latest stable release. For code on `main`, use the
+[development documentation](https://style3d.github.io/style3d-sim/latest/en/) or
+[开发版文档](https://style3d.github.io/style3d-sim/latest/).
+Each minor version in the selector follows its newest published patch.
 
 ## Demo Showcase
 
@@ -306,6 +308,35 @@ Run the formatter and linter check with:
 ```bash
 uv run ruff check src tests examples
 ```
+
+## Documentation and releases
+
+The documentation builds without the native solver or its submodules. To check a working copy and preview both languages, run
+
+```bash
+uv run --locked --only-group docs python scripts/check_docs.py
+uv run --locked --only-group docs mkdocs serve
+```
+
+For a release, prepare the version change in `pyproject.toml` and update `uv.lock` in the release commit.
+
+1. Push just the new `vX.Y.Z` tag at that commit. [Prepare release](.github/workflows/release.yml) builds the tag's
+   bilingual site and attaches `docs.zip` to a draft GitHub Release.
+2. Review the draft, attach the release binaries and publish it. Verify that the assets are publicly downloadable.
+3. Push the release commit to `main`. [Documentation](.github/workflows/docs.yml) builds `latest` and assembles Pages
+   from the published archives. If `main` already contains the commit or you released a patch on an older branch,
+   run **Documentation** manually on `main`.
+
+Pull requests validate the development site. Pushes to `main` deploy only when documentation, API sources, build dependencies
+or the documentation workflow change. Drafts and prereleases stay out of the version selector. Both the site root and
+`stable/` follow the highest published version, even after a patch to an older series.
+
+Pages verifies each selected release's `docs.zip` against its SHA-256 digest on GitHub, including cached copies.
+If an archive or its digest is missing, deployment stops and the previous site stays online.
+
+To reproduce an archive created by this workflow, check out its tag and run
+`uv run --locked --only-group docs python scripts/build_docs.py --release vX.Y.Z` with the actual tag name.
+The resulting `build/docs.zip` contains one site with `index.html` at the archive root. Pages serves it under `X.Y/`.
 
 ## License
 

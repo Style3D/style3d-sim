@@ -1,0 +1,29 @@
+@media (max-width: 600px) {
+  [dir="ltr"] .md-header__title {
+    margin: 0 4px;
+  }
+
+  .md-header__topic:first-child {
+    font-size: 0.85rem;
+    line-height: 1rem;
+  }
+
+  .md-version {
+    line-height: 2.4rem;
+  }
+
+  [dir="ltr"] .md-version__current {
+    margin: 0 0.2rem 0 0.4rem;
+  }
+
+  /* Keep the stable label in the dropdown while leaving room for the site name. */
+  .md-version__current .md-version__alias {
+    display: none;
+  }
+}
+
+@media (max-width: 359px) {
+  .md-header .md-header__source {
+    display: none;
+  }
+}

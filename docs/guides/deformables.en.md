@@ -51,12 +51,13 @@ Existing scripts:
 ```bash
 uv run python examples/example_cloth_hanging.py --help
 uv run python examples/example_cloth_style3d.py --help
-uv run python examples/example_plastic_bag.py
+uv run python examples/example_cloth_balls.py --viewer null --num-frames 120 --test
 ```
 
-`example_cloth_style3d.py` handles asset downloading and pattern coordinates.
-`example_plastic_bag.py` loads the repository's plastic-bag USD.
-Follow their UV unit and index checks when adapting a garment mesh.
+`example_cloth_style3d.py` downloads a garment USD, reads the pattern UVs and their indices,
+and converts the coordinates from millimeters to meters.
+`example_cloth_balls.py` generates the bag mesh in code. The seams share 3D vertices,
+while each panel keeps its own 2D coordinates and indices.
 
 ## Self-Collision and Shape Contacts
 

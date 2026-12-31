@@ -8,7 +8,7 @@
 # from a USD file using newton.ModelBuilder.add_usd() and
 # applies a sinusoidal trajectory to the joint targets.
 #
-# Command: python examples/python/example_robot_ur10.py --solver synreal --world-count 16
+# Command: python examples/example_robot_ur10.py --solver synreal --world-count 16
 #
 ###########################################################################
 

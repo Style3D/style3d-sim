@@ -59,16 +59,16 @@ solver.step(state, following, control, contacts, 1.0 / 240.0)
 
 支持路径包含 ball、revolute、prismatic、fixed、free，以及可映射的 D6 约束。
 模型中的关节几何、轴、父子 body 和初始状态仍由 Newton 编写。
-简单示例和完整 URDF 场景见：
+以下命令分别查看基础关节示例和两个 USD 机器人场景的参数。
 
 ```bash
 uv run python examples/example_basic_joints.py --help
 uv run python examples/example_robot_g1.py --help
-uv run python examples/example_rrabd_joints.py --help
+uv run python examples/example_robot_ur10.py --help
 ```
 
-先检查各示例的 `--solver` 选项，有的脚本默认不是 Style3D Sim。
-`example_rrabd_joints.py` 演示多个 joint 自由度的正弦/余弦目标，可直接查看它对目标和速度目标的写入。
+通过 `--help` 查看各示例支持的求解器和默认选项。
+`example_robot_ur10.py` 在每个子步对轨迹采样点做插值，通过 `ArticulationView` 更新 `control` 中的 `joint_target_q`。
 
 驱动来自 Newton `control` 中的目标、目标速度和广义力；驱动类型、增益和力矩限制来自模型。
 `joint_f` 不是关节位置；prismatic 位置单位为 m，角度目标使用 rad。

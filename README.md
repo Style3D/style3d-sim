@@ -233,14 +233,16 @@ uv run python examples/example_fluid.py --viewer null --num-frames 180 --test
 
 ### Joint and rigid-body example
 
+The basic joints scene demonstrates revolute, prismatic, and ball joints.
+
 ```bash
-uv run python examples/example_rrabd_joints.py --login
+uv run python examples/example_basic_joints.py --solver synreal
 ```
 
-Use `--viewer null --test` for a non-interactive run:
+Set the environment credentials to run the motion checks without a viewer.
 
 ```bash
-uv run python examples/example_rrabd_joints.py --login --viewer null --test --num-frames 300
+uv run python examples/example_basic_joints.py --solver synreal --viewer null --num-frames 300 --test
 ```
 
 ### Locomotion examples
@@ -286,16 +288,17 @@ the complete public native API.
 
 ## Tests and checks
 
-Run the full Python test suite with:
+The G1 locomotion tests import MuJoCo and PyTorch during collection. Enable both extras when running the full suite.
+Many tests also require a CUDA-capable device.
 
 ```bash
-uv run pytest -q
+uv run --extra examples --extra locomotion pytest -q
 ```
 
-Many tests require a CUDA-capable device. Run the lightweight collection check on any machine:
+To check test discovery and imports without running the simulations, use the same extras.
 
 ```bash
-uv run pytest --collect-only -q
+uv run --extra examples --extra locomotion pytest --collect-only -q
 ```
 
 Run the formatter and linter check with:

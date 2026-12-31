@@ -28,8 +28,7 @@ class Evaluation:
         if not checkpoint_path.is_file():
             raise FileNotFoundError(
                 f"Checkpoint does not exist: {checkpoint_path}\n"
-                "Train one with: uv run python "
-                "examples/python/trampoline/train.py"
+                "Train a checkpoint with uv run python examples/trampoline/train.py"
             )
 
         self.env = TrampolineEnv(

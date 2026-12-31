@@ -4,10 +4,9 @@
 ###########################################################################
 # Example Basic Joints
 #
-# Shows how to use the ModelBuilder API to programmatically create different
-# joint types: BALL, DISTANCE, PRISMATIC, and REVOLUTE.
+# Build fixed anchors for revolute, prismatic, and ball joints with ModelBuilder.
 #
-# Command: python -m newton.examples basic_joints
+# Command: uv run python examples/example_basic_joints.py --solver synreal
 #
 ###########################################################################
 

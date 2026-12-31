@@ -49,11 +49,11 @@ solver = s3d.NewtonSolver(model)
 ```bash
 uv run python examples/example_cloth_hanging.py --help
 uv run python examples/example_cloth_style3d.py --help
-uv run python examples/example_plastic_bag.py
+uv run python examples/example_cloth_balls.py --viewer null --num-frames 120 --test
 ```
 
-`example_cloth_style3d.py` 包含资产下载和版片坐标处理；`example_plastic_bag.py` 读取仓库中的塑料袋 USD。
-下载的服装、UV 单位与索引检查都在对应示例中，不应只复制几何顶点就省略版片信息。
+`example_cloth_style3d.py` 下载服装 USD，读取版片 UV 及其索引，并将坐标从毫米换算为米。
+`example_cloth_balls.py` 在代码中生成布袋网格。袋子的接缝共享三维顶点，每块版片保留独立的二维坐标和索引。
 
 ## 自碰撞与 shape 碰撞
 

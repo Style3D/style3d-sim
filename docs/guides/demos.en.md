@@ -18,17 +18,16 @@ some scripts do not default to Style3D Sim. Run commands from the repository roo
 | Fluid | `examples/example_fluid.py` | Resolution controls physical particle count; optional surface reconstruction |
 | Snow / bonded grains | `examples/example_snow.py` | Bonds, contacts, and plasticity |
 | Granular cutting | `examples/example_granular_beaf.py` | Filename retains the repository's `beaf` spelling |
-| Cloth bag | `examples/example_plastic_bag.py` | Loads local USD and pattern UVs |
-| Multiple joint DOFs | `examples/example_rrabd_joints.py` | Compare drive targets with actual motion |
+| Cloth bag and balls | `examples/example_cloth_balls.py` | Simulate ball contact with a mesh bag that has handle openings |
+| Basic joints | `examples/example_basic_joints.py` | Check revolute, prismatic, and ball joint motion |
 
 ```bash
 uv run python examples/example_basic_shapes.py --solver synreal --device cuda:0
 uv run python examples/example_fluid.py --resolution 16 --viewer null --num-frames 120 --test
-uv run python examples/example_rrabd_joints.py --viewer null --num-frames 300 --test
+uv run python examples/example_basic_joints.py --solver synreal --viewer null --num-frames 300 --test
 ```
 
-With environment credentials, `--login` is unnecessary; RRABD's `--login` forces its own interactive login flow.
-`--viewer null` closes the graphical path but still needs a GPU and authentication.
+Running SynReal examples with `--viewer null` still requires a GPU and credentials.
 
 ## Run Newton 1.7.0 cloth examples
 

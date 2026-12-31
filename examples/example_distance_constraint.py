@@ -9,8 +9,8 @@
 # load. The spring settles with visible compliance, while the hard constraint
 # preserves its rest length.
 #
-# Command: uv run python examples/python/example_distance_constraint.py
-# Headless: uv run python examples/python/example_distance_constraint.py --viewer null --test
+# Command: uv run python examples/example_distance_constraint.py
+# Headless: uv run python examples/example_distance_constraint.py --viewer null --test
 #
 ###########################################################################
 

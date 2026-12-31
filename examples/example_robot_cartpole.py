@@ -7,7 +7,7 @@
 # Shows how to set up a simulation of a rigid-body cartpole articulation
 # from a USD stage using newton.ModelBuilder.add_usd().
 #
-# Command: python examples/python/example_robot_cartpole.py --solver synreal --world-count 100
+# Command: python examples/example_robot_cartpole.py --solver synreal --world-count 100
 #
 ###########################################################################
 

@@ -18,17 +18,16 @@
 | 流体 | `examples/example_fluid.py` | resolution 控制物理粒子规模，可选表面重建 |
 | 雪/黏结颗粒 | `examples/example_snow.py` | 演示黏结、接触与塑性 |
 | 颗粒切割 | `examples/example_granular_beaf.py` | 文件名沿用仓库的 `beaf` 拼写 |
-| 布料袋 | `examples/example_plastic_bag.py` | 读取本地 USD 及版片 UV |
-| 多自由度关节 | `examples/example_rrabd_joints.py` | 对比驱动目标与实际运动 |
+| 布袋与小球 | `examples/example_cloth_balls.py` | 生成带提手孔的布袋，模拟袋内小球与布料的接触 |
+| 基础关节 | `examples/example_basic_joints.py` | 检查转动关节、移动关节和球关节的运动 |
 
 ```bash
 uv run python examples/example_basic_shapes.py --solver synreal --device cuda:0
 uv run python examples/example_fluid.py --resolution 16 --viewer null --num-frames 120 --test
-uv run python examples/example_rrabd_joints.py --viewer null --num-frames 300 --test
+uv run python examples/example_basic_joints.py --solver synreal --viewer null --num-frames 300 --test
 ```
 
-有环境变量凭据时无需加 `--login`；RRABD 的 `--login` 会强制进入该示例自己的交互登录流程。
-`--viewer null` 只关闭图形窗口，仍需要 GPU，并且不会自动禁用登录。
+使用 `--viewer null` 运行 SynReal 示例仍需要 GPU 和账号凭据。
 
 ## 运行 Newton 1.7.0 的布料示例
 

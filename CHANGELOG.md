@@ -20,8 +20,7 @@
 - Added support for gravity vectors, moving kinematic surfaces, and zero-mass cable endpoints in `ModelBuilder`.
 - Added `InertiaMode.VBD_SEMI_IMPLICIT` and an affine-body block preconditioner that can include hard contact terms.
 - Enabled full-surface soft contacts and updates to body mass and inertia in coupled Newton simulations.
-- Added [Piper Package Transport](demos/piper_package_transport/) and a
-  [joint solver benchmark](benchmarks/benchmark_joint_solver.py) that measures substep time, anchor separation, and axis tilt.
+- Added [Piper Package Transport](demos/piper_package_transport/).
 - Exposed `deactive()` to release the remote session and `logout()` to clear local authentication state.
 
 ### Changed
@@ -34,6 +33,11 @@
 - Updated hinge alignment to use transverse inertia and balanced slider stops to avoid spurious rotation under centered loads.
 - Simplified CMake installation, linked the CUDA runtime statically, and restored the default uv cache location.
 - Updated the native solver submodule URL. Existing source checkouts can run `git submodule sync -- synreal-solver`.
+
+### Removed
+
+- Removed obsolete joint, cloth, and robot examples, the standalone spin and Dzhanibekov demos, and the benchmark scripts.
+  See the [remaining examples](README.md#run-examples) for current commands.
 
 ### Performance
 

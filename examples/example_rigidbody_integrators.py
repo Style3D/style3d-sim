@@ -3,7 +3,7 @@
 
 """Compare four free-rigid-body integrators on Dzhanibekov T handles.
 
-Command: uv run python examples/example_dzhanibekov_integrators.py
+Command: uv run python examples/example_rigidbody_integrators.py
 """
 
 import numpy as np

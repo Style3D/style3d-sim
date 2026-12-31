@@ -115,15 +115,12 @@ contacts are not used. Geometry, collision, and iteration settings are independe
 
 ## Validation
 
-```powershell
-uv run --no-sync python -m pytest -p no:cacheprovider demos/piper_package_transport/test_geometry.py `
-  demos/piper_package_transport/test_materials.py demos/piper_package_transport/test_runtime.py -q
-```
+After recording the full simulation with `--viewer=false`, validate the recording from the repository root.
+If you used `--output`, pass that directory in place of the default below.
 
-Tests cover bag closure and slack, positive and conforming tetrahedra, initial containment, joint limits,
-IK continuity and wrist tracking, matching three-cycle motions, horizontal finger closure, release timing,
-and original materials through the MJCF-to-Newton-to-USD path. Runtime tests verify that interactive playback
-does not export files and that the render workflow explicitly requests headless recording.
+```powershell
+uv run --no-sync python demos/piper_package_transport/validate.py demos/piper_package_transport/output_wrist_flick_drop
+```
 
 `validate.py` checks the full 30-second recording for finite states, ground penetration, positive tetrahedral
 volumes, payload containment, shake direction and amplitude, three wrist-pitch peaks, horizontal jaw motion,
@@ -141,8 +138,7 @@ The accepted travel and pitch ranges are 75-85 mm and 27-33 degrees, respectivel
 | `demo_piper_package_transport.py`, `geometry.py`, `motion.py` | Scene, geometry, and motion control |
 | `export_scene.py`, `piper_materials.py` | Simulation export and original robot materials |
 | `render_preview.py`, `workflow.py` | Preview/final rendering and video encoding |
-| `validate.py`, `test_*.py` | Trajectory validation and regression tests |
-| `run_native.py` | Run with an explicit native build without replacing the installed extension |
+| `validate.py` | Trajectory validation |
 
 Generated recordings, frame sequences, Blender projects, videos, validation JSON, and logs
 are local artifacts and are ignored by Git. Keep reusable source, tests, and documentation in this directory.

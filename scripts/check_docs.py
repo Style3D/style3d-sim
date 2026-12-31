@@ -36,8 +36,18 @@ def check_translations() -> int:
 def main() -> None:
     pages = check_translations()
     snippets = 0
-    for path in (ROOT / "docs").rglob("*.md"):
+    pages_to_check = [
+        ROOT / "README.md",
+        ROOT / "CHANGELOG.md",
+        *ROOT.glob("demos/*/README.md"),
+        *ROOT.glob("docs/**/*.md"),
+    ]
+    for path in pages_to_check:
         content = path.read_text(encoding="utf-8")
+        # MkDocs does not check paths in command snippets or inline code.
+        for target in re.findall(r"(?<![\w/])(?:examples|demos)/[\w./-]+\.py\b", content):
+            if not (ROOT / target).is_file():
+                raise FileNotFoundError(f"{path}: {target}")
         for number, snippet in enumerate(re.findall(r"```python[^\n]*\n(.*?)\n\s*```", content, re.DOTALL), 1):
             snippet = re.sub(
                 r'--8<--\s+"([^\"]+)"',

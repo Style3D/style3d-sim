@@ -112,10 +112,8 @@ Edge-face intersection recovery uses the contact-free stiffness and accounts for
 already achieved during the substep. Check peak penetration throughout a drop or grasp,
 since a cloth layer can return above the surface before the final frame.
 
-Measure driven chains with `python -m benchmarks.benchmark_joint_solver --worlds 1 128`.
-The benchmark reports median CUDA Graph substep time, anchor gap in meters and axis tilt
-in degrees. Both errors are measured at their peak over 20 warmup substeps and at the
-final step. State readback is outside the timed region.
+When comparing driven chains, warm up the CUDA Graph before measuring median substep time.
+Read back state outside the timed region and record both peak and final values for anchor gap and axis tilt.
 
 ## Stability Checklist
 

@@ -60,17 +60,17 @@ Higher stiffness can make the linear system harder to converge.
 
 Supported paths include ball, revolute, prismatic, fixed, free, and compatible D6 constraints.
 Newton defines the geometry, axes, parent/child bodies, and initial state.
-Inspect simple and URDF examples:
+Explore the basic joints scene and two robots loaded from USD.
 
 ```bash
 uv run python examples/example_basic_joints.py --help
 uv run python examples/example_robot_g1.py --help
-uv run python examples/example_rrabd_joints.py --help
+uv run python examples/example_robot_ur10.py --help
 ```
 
-Check the `--solver` option: some scripts do not default to Style3D Sim.
-`example_rrabd_joints.py` demonstrates sine/cosine targets across multiple DOFs
-and shows how to write position/velocity targets.
+Use `--help` to check the available solvers and the default for each script.
+`example_robot_ur10.py` interpolates trajectory samples at each substep and uses
+`ArticulationView` to update `joint_target_q` in `control`.
 
 Drives read targets, target velocities, and generalized forces from Newton `control`;
 the model supplies drive types, gains, and torque limits.
